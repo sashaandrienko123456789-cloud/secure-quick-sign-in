@@ -29,3 +29,24 @@ describe('loading the next video ahead', () => {
     expect(pause).not.toHaveBeenCalled();
   });
 });
+
+describe('starting a video from the swipe', () => {
+  it('rewinds a video watched before, and leaves a playing one where it is', async () => {
+    const { startInGesture } = await import('@/lib/playback');
+    const watched = document.createElement('video');
+    Object.defineProperty(watched, 'paused', { value: true });
+    watched.play = () => Promise.resolve();
+    let position = 5;
+    Object.defineProperty(watched, 'currentTime', { get: () => position, set: (v: number) => { position = v; } });
+    startInGesture(watched);
+    expect(position).toBe(0);
+
+    const playing = document.createElement('video');
+    Object.defineProperty(playing, 'paused', { value: false });
+    playing.play = () => Promise.resolve();
+    let at = 5;
+    Object.defineProperty(playing, 'currentTime', { get: () => at, set: (v: number) => { at = v; } });
+    startInGesture(playing);
+    expect(at).toBe(5);
+  });
+});

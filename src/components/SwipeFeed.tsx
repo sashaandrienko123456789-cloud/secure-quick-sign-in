@@ -191,10 +191,15 @@ export default function SwipeFeed<T extends { id: string }>({
       setDrag(0, true);
       return;
     }
+    const outgoing = containerRef.current?.querySelector<HTMLVideoElement>(
+      `[data-slide="${index}"] video`,
+    );
     timed("turn", () => go(delta));
     // A short timer still counts as part of the touch, so the video may start with sound.
     window.setTimeout(() => {
       timed("sound", () => {
+        // The video that is leaving goes quiet now, so two never sound at once during the glide.
+        if (outgoing) outgoing.muted = true;
         setMuted(false);
         soundForGesture(incoming);
       });

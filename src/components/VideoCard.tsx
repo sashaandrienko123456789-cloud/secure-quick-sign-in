@@ -129,8 +129,9 @@ export default function VideoCard({
       userPausedRef.current = false;
       setUserPaused(false);
       try {
-        // The swipe may have started this video already: only rewind one watched before.
-        if (el.currentTime > 0.3) el.currentTime = 0;
+        // A video the swipe has already started is left alone: rewinding it now, while it
+        // plays on screen, would blank the picture. Only one that still stands is rewound.
+        if (el.paused && el.currentTime > 0.3) el.currentTime = 0;
       } catch {
         // not seekable yet
       }

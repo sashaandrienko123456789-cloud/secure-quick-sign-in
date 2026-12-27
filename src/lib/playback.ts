@@ -30,6 +30,15 @@ export function soundForGesture(el: HTMLVideoElement): void {
  */
 export function startInGesture(el: HTMLVideoElement): void {
   soundForGesture(el);
+  // A video watched before starts over. Rewinding it later, once it is already on screen and
+  // playing, would blank the picture for a moment.
+  if (el.paused && el.currentTime > 0.3) {
+    try {
+      el.currentTime = 0;
+    } catch {
+      // not seekable yet
+    }
+  }
   // A refusal here is handled by playSafely once the slide becomes active.
   el.play().catch(() => undefined);
 }
@@ -68,12 +77,8 @@ export function warmUp(el: HTMLVideoElement): () => void {
     el.removeEventListener('playing', stop);
     // A swipe that reached this video in the meantime keeps it playing.
     if (!warming.delete(el)) return;
+    // It has only just begun, so it stays on its first picture: a rewind here would blank it.
     el.pause();
-    try {
-      el.currentTime = 0;
-    } catch {
-      // not seekable yet
-    }
   };
   el.addEventListener('playing', stop);
   el.muted = true;
