@@ -247,7 +247,9 @@ export default function SwipeFeed<T extends { id: string }>({
             <div
               key={slot}
               data-slide={itemIndex}
-              className="absolute inset-0"
+              // Each slide is a layer of its own, painted whole as soon as its edge shows: as part
+              // of one tall layer, iPhone drew the incoming slide's avatar and captions late.
+              className="absolute inset-0 will-change-transform"
               style={{ transform: `translate3d(0, ${(itemIndex - index) * 100}%, 0)` }}
             >
               {/* The current video and its two neighbours load ahead, so a swipe either way
