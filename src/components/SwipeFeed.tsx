@@ -20,7 +20,8 @@ type Props<T extends { id: string }> = {
 };
 
 const DRAG_START_PX = 6;
-const GLIDE = "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)";
+// A gentle start and a long soft landing: the swipe still fires at once, the slide settles calmly.
+const GLIDE = "transform 280ms cubic-bezier(0.32, 0.72, 0, 1)";
 
 /** Vertical swipe feed that keeps only three items mounted around the current one. */
 export default function SwipeFeed<T extends { id: string }>({
