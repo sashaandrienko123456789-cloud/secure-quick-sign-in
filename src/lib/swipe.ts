@@ -1,6 +1,6 @@
 /** A flick this fast (px per ms) turns the page even when the finger travelled only a little. */
-const FLICK_SPEED = 0.35;
-const FLICK_MIN_PX = 24;
+const FLICK_SPEED = 0.25;
+const FLICK_MIN_PX = 16;
 
 /**
  * Decides where a finished swipe goes: 1 for the next video, -1 for the previous, 0 to stay.

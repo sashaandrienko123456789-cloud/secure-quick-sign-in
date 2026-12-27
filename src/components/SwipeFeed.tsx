@@ -1,25 +1,45 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode, type WheelEvent } from 'react';
-import { startInGesture } from '@/lib/playback';
-import { setMuted } from '@/lib/sound';
-import { swipeDelta } from '@/lib/swipe';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode,
+  type WheelEvent,
+} from "react";
+import { startInGesture } from "@/lib/playback";
+import { setMuted } from "@/lib/sound";
+import { swipeDelta } from "@/lib/swipe";
 
 type Props<T extends { id: string }> = {
   items: T[];
   index: number;
   onIndexChange: (index: number) => void;
-  renderItem: (item: T, active: boolean, preload: 'auto' | 'none') => ReactNode;
+  renderItem: (item: T, active: boolean, preload: "auto" | "none") => ReactNode;
   keyboard?: boolean | undefined;
 };
 
-const DRAG_START_PX = 10;
+const DRAG_START_PX = 6;
+const GLIDE = "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)";
 
 /** Vertical swipe feed that keeps only three items mounted around the current one. */
-export default function SwipeFeed<T extends { id: string }>({ items, index, onIndexChange, renderItem, keyboard = true }: Props<T>) {
+export default function SwipeFeed<T extends { id: string }>({
+  items,
+  index,
+  onIndexChange,
+  renderItem,
+  keyboard = true,
+}: Props<T>) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const gesture = useRef<{ y: number; id: number; moved: boolean; trail: Array<{ y: number; t: number }> } | null>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const gesture = useRef<{
+    y: number;
+    id: number;
+    moved: boolean;
+    trail: Array<{ y: number; t: number }>;
+  } | null>(null);
   const suppressClick = useRef(false);
   const wheelLockedUntil = useRef(0);
-  const [dragging, setDragging] = useState(false);
   const last = items.length - 1;
   const [history, setHistory] = useState({ current: index, previous: index });
   if (history.current !== index) setHistory({ current: index, previous: history.current });
@@ -34,32 +54,38 @@ export default function SwipeFeed<T extends { id: string }>({ items, index, onIn
       const next = Math.max(0, Math.min(last, index + delta));
       if (next !== index) onIndexChange(next);
     },
-    [index, last, onIndexChange]
+    [index, last, onIndexChange],
   );
 
-  // The finger's offset goes straight to the page, without redrawing the videos on every move.
-  const setDrag = (px: number) => containerRef.current?.style.setProperty('--drag', `${px}px`);
-
-  // Runs after the slides got their animation back, so they glide from where the finger left them.
-  useLayoutEffect(() => {
-    if (!dragging) setDrag(0);
-  }, [dragging]);
+  // The finger moves one wrapper around the slides directly: nothing is redrawn by React and
+  // the phone only shifts an already painted layer.
+  function setDrag(px: number, glide: boolean) {
+    const track = trackRef.current;
+    if (!track) return;
+    track.style.transition = glide ? GLIDE : "none";
+    track.style.transform = `translate3d(0, ${px}px, 0)`;
+  }
 
   useEffect(() => {
     if (!keyboard) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-      if (event.key === 'ArrowDown') go(1);
-      if (event.key === 'ArrowUp') go(-1);
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      if (event.key === "ArrowDown") go(1);
+      if (event.key === "ArrowUp") go(-1);
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, [go, keyboard]);
 
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    gesture.current = { y: event.clientY, id: event.pointerId, moved: false, trail: [{ y: event.clientY, t: performance.now() }] };
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    gesture.current = {
+      y: event.clientY,
+      id: event.pointerId,
+      moved: false,
+      trail: [{ y: event.clientY, t: performance.now() }],
+    };
     suppressClick.current = false;
   }
 
@@ -70,11 +96,11 @@ export default function SwipeFeed<T extends { id: string }>({ items, index, onIn
     const now = performance.now();
     // Speed is measured over the last moments of the swipe only.
     current.trail.push({ y: event.clientY, t: now });
-    while (current.trail.length > 2 && now - (current.trail[0]?.t ?? now) > 100) current.trail.shift();
+    while (current.trail.length > 2 && now - (current.trail[0]?.t ?? now) > 100)
+      current.trail.shift();
     if (!current.moved) {
       if (Math.abs(dy) < DRAG_START_PX) return;
       current.moved = true;
-      setDragging(true);
       try {
         containerRef.current?.setPointerCapture(event.pointerId);
       } catch {
@@ -82,7 +108,7 @@ export default function SwipeFeed<T extends { id: string }>({ items, index, onIn
       }
     }
     if ((index === 0 && dy > 0) || (index === last && dy < 0)) dy *= 0.3;
-    setDrag(dy);
+    setDrag(dy, false);
   }
 
   function endGesture(event: PointerEvent<HTMLDivElement>, cancelled: boolean) {
@@ -91,7 +117,8 @@ export default function SwipeFeed<T extends { id: string }>({ items, index, onIn
     gesture.current = null;
     if (!current.moved) return;
     suppressClick.current = true;
-    setDragging(false);
+    // Glides back together with the slides, which move by one screen at the same pace.
+    setDrag(0, true);
     if (cancelled) return;
     const dy = event.clientY - current.y;
     const first = current.trail[0];
@@ -101,7 +128,9 @@ export default function SwipeFeed<T extends { id: string }>({ items, index, onIn
     const rested = !latest || performance.now() - latest.t > 100;
     const speed = first && latest && elapsed > 0 && !rested ? (latest.y - first.y) / elapsed : 0;
     const delta = swipeDelta(dy, speed, containerRef.current?.clientHeight ?? 600);
-    const incoming = containerRef.current?.querySelector<HTMLVideoElement>(`[data-slide="${index + delta}"] video`);
+    const incoming = containerRef.current?.querySelector<HTMLVideoElement>(
+      `[data-slide="${index + delta}"] video`,
+    );
     if (delta === 0 || !incoming) return;
     setMuted(false);
     startInGesture(incoming);
@@ -130,29 +159,35 @@ export default function SwipeFeed<T extends { id: string }>({ items, index, onIn
         event.stopPropagation();
       }}
     >
-      {/* Three slides are reused for the whole feed, never recreated: iPhone Safari gives the
-          right to play with sound to each video element separately. */}
-      {[0, 1, 2].map((slot) => {
-        const itemIndex = start + ((slot - (start % 3) + 3) % 3);
-        const item = items[itemIndex];
-        if (!item) return null;
-        // A slide that has just received another video jumps into place instead of crossing the screen.
-        const reused = itemIndex < previousStart || itemIndex > previousStart + 2;
-        return (
-          <div
-            key={slot}
-            data-slide={itemIndex}
-            className="absolute inset-0 will-change-transform"
-            style={{
-              transform: `translate3d(0, calc(${(itemIndex - index) * 100}% + var(--drag, 0px)), 0)`,
-              transition: dragging || reused ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-            }}
-          >
-            {/* The current and the next video load ahead; the others wait. */}
-            {renderItem(item, itemIndex === index, itemIndex === index || itemIndex === index + 1 ? 'auto' : 'none')}
-          </div>
-        );
-      })}
+      <div ref={trackRef} className="absolute inset-0 will-change-transform">
+        {/* Three slides are reused for the whole feed, never recreated: iPhone Safari gives the
+            right to play with sound to each video element separately. */}
+        {[0, 1, 2].map((slot) => {
+          const itemIndex = start + ((slot - (start % 3) + 3) % 3);
+          const item = items[itemIndex];
+          if (!item) return null;
+          // A slide that has just received another video jumps into place instead of crossing the screen.
+          const reused = itemIndex < previousStart || itemIndex > previousStart + 2;
+          return (
+            <div
+              key={slot}
+              data-slide={itemIndex}
+              className="absolute inset-0 will-change-transform"
+              style={{
+                transform: `translate3d(0, ${(itemIndex - index) * 100}%, 0)`,
+                transition: reused ? "none" : GLIDE,
+              }}
+            >
+              {/* The current and the next video load ahead; the others wait. */}
+              {renderItem(
+                item,
+                itemIndex === index,
+                itemIndex === index || itemIndex === index + 1 ? "auto" : "none",
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
