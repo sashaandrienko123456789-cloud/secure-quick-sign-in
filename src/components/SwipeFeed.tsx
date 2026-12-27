@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode, type WheelEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode, type WheelEvent } from 'react';
 import { startInGesture } from '@/lib/playback';
 import { setMuted } from '@/lib/sound';
+import { swipeDelta } from '@/lib/swipe';
 
 type Props<T extends { id: string }> = {
   items: T[];
@@ -15,10 +16,9 @@ const DRAG_START_PX = 10;
 /** Vertical swipe feed that keeps only three items mounted around the current one. */
 export default function SwipeFeed<T extends { id: string }>({ items, index, onIndexChange, renderItem, keyboard = true }: Props<T>) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const gesture = useRef<{ y: number; id: number; moved: boolean } | null>(null);
+  const gesture = useRef<{ y: number; id: number; moved: boolean; trail: Array<{ y: number; t: number }> } | null>(null);
   const suppressClick = useRef(false);
   const wheelLockedUntil = useRef(0);
-  const [drag, setDrag] = useState(0);
   const [dragging, setDragging] = useState(false);
   const last = items.length - 1;
   const [history, setHistory] = useState({ current: index, previous: index });
@@ -37,6 +37,14 @@ export default function SwipeFeed<T extends { id: string }>({ items, index, onIn
     [index, last, onIndexChange]
   );
 
+  // The finger's offset goes straight to the page, without redrawing the videos on every move.
+  const setDrag = (px: number) => containerRef.current?.style.setProperty('--drag', `${px}px`);
+
+  // Runs after the slides got their animation back, so they glide from where the finger left them.
+  useLayoutEffect(() => {
+    if (!dragging) setDrag(0);
+  }, [dragging]);
+
   useEffect(() => {
     if (!keyboard) return;
     const onKey = (event: KeyboardEvent) => {
@@ -51,7 +59,7 @@ export default function SwipeFeed<T extends { id: string }>({ items, index, onIn
 
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    gesture.current = { y: event.clientY, id: event.pointerId, moved: false };
+    gesture.current = { y: event.clientY, id: event.pointerId, moved: false, trail: [{ y: event.clientY, t: performance.now() }] };
     suppressClick.current = false;
   }
 
@@ -59,6 +67,10 @@ export default function SwipeFeed<T extends { id: string }>({ items, index, onIn
     const current = gesture.current;
     if (!current || current.id !== event.pointerId) return;
     let dy = event.clientY - current.y;
+    const now = performance.now();
+    // Speed is measured over the last moments of the swipe only.
+    current.trail.push({ y: event.clientY, t: now });
+    while (current.trail.length > 2 && now - (current.trail[0]?.t ?? now) > 100) current.trail.shift();
     if (!current.moved) {
       if (Math.abs(dy) < DRAG_START_PX) return;
       current.moved = true;
@@ -80,11 +92,15 @@ export default function SwipeFeed<T extends { id: string }>({ items, index, onIn
     if (!current.moved) return;
     suppressClick.current = true;
     setDragging(false);
-    setDrag(0);
     if (cancelled) return;
     const dy = event.clientY - current.y;
-    const threshold = Math.min(90, (containerRef.current?.clientHeight ?? 600) * 0.15);
-    const delta = dy < -threshold ? 1 : dy > threshold ? -1 : 0;
+    const first = current.trail[0];
+    const latest = current.trail.at(-1);
+    const elapsed = first && latest ? latest.t - first.t : 0;
+    // A finger that rested before lifting is not a flick.
+    const rested = !latest || performance.now() - latest.t > 100;
+    const speed = first && latest && elapsed > 0 && !rested ? (latest.y - first.y) / elapsed : 0;
+    const delta = swipeDelta(dy, speed, containerRef.current?.clientHeight ?? 600);
     const incoming = containerRef.current?.querySelector<HTMLVideoElement>(`[data-slide="${index + delta}"] video`);
     if (delta === 0 || !incoming) return;
     setMuted(false);
@@ -126,10 +142,10 @@ export default function SwipeFeed<T extends { id: string }>({ items, index, onIn
           <div
             key={slot}
             data-slide={itemIndex}
-            className="absolute inset-0"
+            className="absolute inset-0 will-change-transform"
             style={{
-              transform: `translate3d(0, calc(${(itemIndex - index) * 100}% + ${drag}px), 0)`,
-              transition: dragging || reused ? 'none' : 'transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1)',
+              transform: `translate3d(0, calc(${(itemIndex - index) * 100}% + var(--drag, 0px)), 0)`,
+              transition: dragging || reused ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
             }}
           >
             {/* The current and the next video load ahead; the others wait. */}
