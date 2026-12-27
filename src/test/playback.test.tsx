@@ -101,11 +101,14 @@ async function swipeUp() {
 }
 
 describe('feed playback on iPhone', () => {
-  it('loads ahead only the current and next video, with inline playback', async () => {
+  it('loads ahead only the current video and its neighbours, with inline playback', async () => {
     render(<Feed />);
+    expect(videoFor(0).getAttribute('preload')).toBe('auto');
+    expect(videoFor(1).getAttribute('preload')).toBe('auto');
+    expect(videoFor(2).getAttribute('preload')).toBe('none');
     await swipeUp();
 
-    expect(videoFor(0).getAttribute('preload')).toBe('none');
+    expect(videoFor(0).getAttribute('preload')).toBe('auto');
     expect(videoFor(1).getAttribute('preload')).toBe('auto');
     expect(videoFor(2).getAttribute('preload')).toBe('auto');
     for (const n of [0, 1, 2]) {

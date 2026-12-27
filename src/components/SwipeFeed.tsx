@@ -201,11 +201,12 @@ export default function SwipeFeed<T extends { id: string }>({
                 transition: reused ? "none" : GLIDE,
               }}
             >
-              {/* The current and the next video load ahead; the others wait. */}
+              {/* The current video and its two neighbours load ahead, so a swipe either way
+                  starts at once; a slide further away waits. */}
               {renderItem(
                 item,
                 itemIndex === index,
-                itemIndex === index || itemIndex === index + 1 ? "auto" : "none",
+                Math.abs(itemIndex - index) <= 1 ? "auto" : "none",
               )}
             </div>
           );
