@@ -3,7 +3,7 @@ import { Bookmark, Check, Heart, MessageCircle, Music2, Play, Plus, VolumeX } fr
 import { formatCount } from '@/lib/format';
 import { coverUrl, playbackUrl } from '@/lib/cloudinary';
 import { filterCss } from '@/lib/filters';
-import { playSafely, releaseIfRemoved } from '@/lib/playback';
+import { playSafely, releaseIfRemoved, warmUp } from '@/lib/playback';
 import { justUnlocked, playMusicWith, registerActiveVideo, setMuted, unlockSound, useMuted } from '@/lib/sound';
 import { soundSrc, soundVolume } from '@/lib/tracks';
 import { createTapHandler } from '@/lib/taps';
@@ -137,6 +137,18 @@ export default function VideoCard({
     if (!fresh && userPausedRef.current) return;
     playSafely(el);
   }, [active, muted, hasMusic, video.id]);
+
+  // The next slide is loaded ahead, so the swipe to it does not wait on its cover.
+  useEffect(() => {
+    const el = videoRef.current;
+    if (active || preload !== 'auto' || !el) return;
+    const cancel = warmUp(el);
+    return () => {
+      cancel();
+      // Still off screen: a warm-up cut short must not keep playing there.
+      if (el.dataset['active'] !== 'true' && !el.paused) el.pause();
+    };
+  }, [active, preload, video.id]);
 
   // iPhone stops the video when the app goes to the background: start it again on return.
   useEffect(() => {

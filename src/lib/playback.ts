@@ -23,6 +23,7 @@ export function playSafely(el: HTMLVideoElement): void {
  * video start with sound when play() is called while the finger is being lifted, not later.
  */
 export function startInGesture(el: HTMLVideoElement): void {
+  warming.delete(el);
   el.muted = el.dataset['music'] === 'true' || !isUserInteracted;
   // A refusal here is handled by playSafely once the slide becomes active.
   el.play().catch(() => undefined);
@@ -44,4 +45,36 @@ export function releaseIfRemoved(el: HTMLVideoElement): void {
     el.removeAttribute('src');
     el.load();
   });
+}
+
+/** Videos that are being loaded ahead and must stop as soon as they have started. */
+const warming = new WeakSet<HTMLVideoElement>();
+
+/**
+ * Loads the next video ahead. iPhone ignores preload="auto" and fetches a video only once it
+ * plays, so the next slide is started silently off screen and stopped at its first frame:
+ * when the swipe reaches it, it starts at once instead of standing still on its cover.
+ * Returns the function that calls the warm-up off.
+ */
+export function warmUp(el: HTMLVideoElement): () => void {
+  if (!el.paused || el.readyState >= 3) return () => undefined;
+  warming.add(el);
+  const stop = () => {
+    el.removeEventListener('playing', stop);
+    // A swipe that reached this video in the meantime keeps it playing.
+    if (!warming.delete(el)) return;
+    el.pause();
+    try {
+      el.currentTime = 0;
+    } catch {
+      // not seekable yet
+    }
+  };
+  el.addEventListener('playing', stop);
+  el.muted = true;
+  el.play().catch(() => warming.delete(el));
+  return () => {
+    el.removeEventListener('playing', stop);
+    warming.delete(el);
+  };
 }
