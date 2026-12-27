@@ -83,10 +83,12 @@ export default function SwipeFeed<T extends { id: string }>({
   // finger, a system gesture) must never leave the slides stuck halfway between two videos.
   useEffect(() => {
     const settle = (event: TouchEvent) => {
-      if (event.touches.length > 0) return;
+      const stale = gesture.current;
+      if (event.touches.length > 0 || !stale) return;
       window.setTimeout(() => {
-        if (!gesture.current) return;
-        const moved = gesture.current.moved;
+        // A new swipe that began in the meantime is left alone.
+        if (gesture.current !== stale) return;
+        const moved = stale.moved;
         gesture.current = null;
         if (moved) setDrag(0, true);
       }, 80);
