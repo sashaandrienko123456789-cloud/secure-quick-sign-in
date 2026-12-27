@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { timed } from '@/lib/stall-probe';
 
 // Sound is on from the start. It turns off only while the browser refuses to play with sound
 // (iPhone Safari before the first touch) and comes back at the visitor's next touch.
@@ -77,9 +78,9 @@ function primeFeedVideos() {
 // Finger lifted or mouse clicked: the moment the browser does allow sound.
 function onTouchEndOrClick() {
   isUserInteracted = true;
-  primeFeedVideos();
-  primeMusic();
-  unlockSound();
+  timed('prime', primeFeedVideos);
+  timed('music', primeMusic);
+  timed('unlock', unlockSound);
 }
 
 // Listens from the moment the app loads, so a touch on the splash screen counts too.

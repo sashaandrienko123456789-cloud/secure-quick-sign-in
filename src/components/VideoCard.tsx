@@ -6,6 +6,7 @@ import { filterCss } from '@/lib/filters';
 import { playSafely, releaseIfRemoved, warmUp } from '@/lib/playback';
 import { justUnlocked, playMusicWith, registerActiveVideo, setMuted, unlockSound, useMuted } from '@/lib/sound';
 import { soundSrc, soundVolume } from '@/lib/tracks';
+import { reportVideoWait, timed } from '@/lib/stall-probe';
 import { createTapHandler } from '@/lib/taps';
 import type { Video } from '@/lib/types';
 
@@ -53,6 +54,8 @@ export default function VideoCard({
   /** True while the video on screen has run out of downloaded footage and waits for more. */
   const [buffering, setBuffering] = useState(false);
   const [landscape, setLandscape] = useState(false);
+  /** When the video on screen began to wait for footage; 0 while it plays. */
+  const waitingSince = useRef(0);
   const [burst, setBurst] = useState(0);
   const [followAnim, setFollowAnim] = useState<FollowAnim>('idle');
   /** Id of the video that is on screen in this card; null while the card waits. */
@@ -110,11 +113,12 @@ export default function VideoCard({
     };
   }, []);
 
-  useEffect(() => {
+  useEffect(() => timed('card', () => {
     const el = videoRef.current;
     if (!el) return;
     if (!active) {
       activeId.current = null;
+      waitingSince.current = 0;
       el.pause();
       el.muted = true;
       return;
@@ -136,13 +140,13 @@ export default function VideoCard({
     el.muted = hasMusic || (!fresh && muted);
     if (!fresh && userPausedRef.current) return;
     playSafely(el);
-  }, [active, muted, hasMusic, video.id]);
+  }), [active, muted, hasMusic, video.id]);
 
   // The next slide is loaded ahead, so the swipe to it does not wait on its cover.
   useEffect(() => {
     const el = videoRef.current;
     if (active || preload !== 'auto' || !el) return;
-    const cancel = warmUp(el);
+    const cancel = timed('warm', () => warmUp(el));
     return () => {
       cancel();
       // Still off screen: a warm-up cut short must not keep playing there.
@@ -187,6 +191,10 @@ export default function VideoCard({
   }, [followAnim]);
 
   function handleTap() {
+    timed('tap', respondToTap);
+  }
+
+  function respondToTap() {
     if (muted) unlockSound();
     const el = videoRef.current;
     if (el && el.paused && !userPausedRef.current) {
@@ -234,8 +242,15 @@ export default function VideoCard({
         data-feed
         data-active={active}
         data-music={hasMusic}
-        onWaiting={() => setBuffering(true)}
-        onPlaying={() => setBuffering(false)}
+        onWaiting={() => {
+          setBuffering(true);
+          if (active && !waitingSince.current) waitingSince.current = performance.now();
+        }}
+        onPlaying={(event) => {
+          setBuffering(false);
+          if (waitingSince.current) reportVideoWait(event.currentTarget, performance.now() - waitingSince.current);
+          waitingSince.current = 0;
+        }}
         onPause={() => setBuffering(false)}
         onCanPlay={(event) => {
           setBuffering(false);

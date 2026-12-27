@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "events": {
+    "project.feed_touch_lag": {
+      "event_schema_version": 1,
+      "description": "A touch on the video feed took long to reach the next frame; each property is the time one step of handling it took.",
+      "privacy": {
+        "contains_pii": false,
+        "purpose": "product_analytics"
+      },
+      "properties_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "card_ms": {
+            "type": "number"
+          },
+          "drag_ms": {
+            "type": "number"
+          },
+          "music_ms": {
+            "type": "number"
+          },
+          "play_ms": {
+            "type": "number"
+          },
+          "prime_ms": {
+            "type": "number"
+          },
+          "render_ms": {
+            "type": "number"
+          },
+          "sound_ms": {
+            "type": "number"
+          },
+          "tap_ms": {
+            "type": "number"
+          },
+          "total_ms": {
+            "type": "number"
+          },
+          "turn_ms": {
+            "type": "number"
+          },
+          "unlock_ms": {
+            "type": "number"
+          },
+          "warm_ms": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "total_ms"
+        ],
+        "type": "object"
+      }
+    },
+    "project.screen_freeze": {
+      "event_schema_version": 1,
+      "description": "The screen drew no frame for a long moment while the app was visible.",
+      "privacy": {
+        "contains_pii": false,
+        "purpose": "product_analytics"
+      },
+      "properties_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "gap_ms": {
+            "type": "number"
+          },
+          "last_step": {
+            "type": "string"
+          },
+          "since_step_ms": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "gap_ms"
+        ],
+        "type": "object"
+      }
+    },
+    "project.video_stall": {
+      "event_schema_version": 1,
+      "description": "The video on screen stopped to wait for more footage and then resumed.",
+      "privacy": {
+        "contains_pii": false,
+        "purpose": "product_analytics"
+      },
+      "properties_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "buffered_ahead_s": {
+            "type": "number"
+          },
+          "position_s": {
+            "type": "number"
+          },
+          "ready_state": {
+            "type": "number"
+          },
+          "started": {
+            "type": "boolean"
+          },
+          "wait_ms": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "wait_ms"
+        ],
+        "type": "object"
+      }
+    }
+  }
+}

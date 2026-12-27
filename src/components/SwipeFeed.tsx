@@ -9,6 +9,7 @@ import {
 } from "react";
 import { startInGesture } from "@/lib/playback";
 import { setMuted } from "@/lib/sound";
+import { timed } from "@/lib/stall-probe";
 import { swipeDelta } from "@/lib/swipe";
 
 type Props<T extends { id: string }> = {
@@ -143,7 +144,7 @@ export default function SwipeFeed<T extends { id: string }>({
     if (!current.moved) return;
     suppressClick.current = true;
     // Glides back together with the slides, which move by one screen at the same pace.
-    setDrag(0, true);
+    timed("drag", () => setDrag(0, true));
     if (cancelled) return;
     const dy = event.clientY - current.y;
     const first = current.trail[0];
@@ -157,9 +158,9 @@ export default function SwipeFeed<T extends { id: string }>({
       `[data-slide="${index + delta}"] video`,
     );
     if (delta === 0 || !incoming) return;
-    setMuted(false);
-    startInGesture(incoming);
-    go(delta);
+    timed("sound", () => setMuted(false));
+    timed("play", () => startInGesture(incoming));
+    timed("turn", () => go(delta));
   }
 
   function onWheel(event: WheelEvent<HTMLDivElement>) {
