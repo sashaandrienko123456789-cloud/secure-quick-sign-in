@@ -25,7 +25,7 @@
   "source": "email/password, Google",
   "outcome": "email and Google set up; Telegram sign-in built; Apple shows a \"coming soon\" notice",
   "status": "pending",
-  "next_action": "owner adds TELEGRAM_BOT_TOKEN and links the site domain to the bot; user export of users still pending"
+  "next_action": "owner links the site domain to the bot in BotFather (/setdomain); user export of users still pending"
  },
  {
   "capability": "authorization",
@@ -72,8 +72,8 @@
  {
   "capability": "secrets",
   "source": "TELEGRAM_BOT_TOKEN",
-  "outcome": "requested",
-  "status": "pending",
-  "next_action": "owner enters the bot token in the secure form"
+  "outcome": "saved",
+  "status": "verified",
+  "next_action": "none"
  }
 ]
