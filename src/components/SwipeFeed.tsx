@@ -79,8 +79,31 @@ export default function SwipeFeed<T extends { id: string }>({
     return () => window.removeEventListener("keydown", onKey);
   }, [go, keyboard]);
 
+  // Safety net: a finger that left the screen without the feed hearing about it (a second
+  // finger, a system gesture) must never leave the slides stuck halfway between two videos.
+  useEffect(() => {
+    const settle = (event: TouchEvent) => {
+      if (event.touches.length > 0) return;
+      window.setTimeout(() => {
+        if (!gesture.current) return;
+        const moved = gesture.current.moved;
+        gesture.current = null;
+        if (moved) setDrag(0, true);
+      }, 0);
+    };
+    window.addEventListener("touchend", settle, { passive: true });
+    window.addEventListener("touchcancel", settle, { passive: true });
+    return () => {
+      window.removeEventListener("touchend", settle);
+      window.removeEventListener("touchcancel", settle);
+    };
+  }, []);
+
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerType === "mouse" && event.button !== 0) return;
+    // Only the first finger swipes; a second one must not take the swipe over.
+    if (event.isPrimary === false) return;
+    if (gesture.current?.moved) setDrag(0, true);
     gesture.current = {
       y: event.clientY,
       id: event.pointerId,
@@ -153,6 +176,7 @@ export default function SwipeFeed<T extends { id: string }>({
       onPointerMove={onPointerMove}
       onPointerUp={(event) => endGesture(event, false)}
       onPointerCancel={(event) => endGesture(event, true)}
+      onLostPointerCapture={(event) => endGesture(event, true)}
       onWheel={onWheel}
       onClickCapture={(event) => {
         if (!suppressClick.current) return;

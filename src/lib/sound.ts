@@ -57,11 +57,17 @@ function onTouchStart() {
 // iPhone Safari gives the right to play with sound to each video element separately, and only
 // inside a touch or click. Waiting videos are started silently and stopped at once, so each
 // of them already has that right when a swipe reaches it.
+// Each video is primed once: starting and stopping every waiting video on every touch made
+// the phone set up its players again and again, which froze the swipe for a moment.
+const primedSrc = new WeakMap<HTMLVideoElement, string>();
+
 function primeFeedVideos() {
   document.querySelectorAll<HTMLVideoElement>('video[data-feed]').forEach((el) => {
     const waiting = el.paused;
     // The video on screen that the visitor paused stays as it is.
     if (waiting && el.dataset['active'] === 'true') return;
+    if (primedSrc.get(el) === el.src) return;
+    primedSrc.set(el, el.src);
     if (waiting) el.muted = true;
     el.play().catch(() => undefined);
     if (waiting) el.pause();
