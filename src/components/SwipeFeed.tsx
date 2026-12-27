@@ -89,7 +89,7 @@ export default function SwipeFeed<T extends { id: string }>({
         const moved = gesture.current.moved;
         gesture.current = null;
         if (moved) setDrag(0, true);
-      }, 0);
+      }, 80);
     };
     window.addEventListener("touchend", settle, { passive: true });
     window.addEventListener("touchcancel", settle, { passive: true });
@@ -102,8 +102,7 @@ export default function SwipeFeed<T extends { id: string }>({
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     // Only the first finger swipes; a second one must not take the swipe over.
-    if (event.isPrimary === false) return;
-    if (gesture.current?.moved) setDrag(0, true);
+    if (gesture.current && gesture.current.id !== event.pointerId) return;
     gesture.current = {
       y: event.clientY,
       id: event.pointerId,
@@ -176,7 +175,6 @@ export default function SwipeFeed<T extends { id: string }>({
       onPointerMove={onPointerMove}
       onPointerUp={(event) => endGesture(event, false)}
       onPointerCancel={(event) => endGesture(event, true)}
-      onLostPointerCapture={(event) => endGesture(event, true)}
       onWheel={onWheel}
       onClickCapture={(event) => {
         if (!suppressClick.current) return;
