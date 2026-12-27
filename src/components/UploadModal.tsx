@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Grid3x3, Images, LoaderCircle, Music, Pause, Play, SwitchCamera, Timer, Upload, Volume2, X, Zap } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { MAX_UPLOAD_SIZE } from '@/lib/storage';
-import { firstFrameUrl, uploadVideoToCloudinary } from '@/lib/cloudinary';
+import { firstFrameUrl, uploadVideoToCloudinary, warmPlayback } from '@/lib/cloudinary';
 import { VIDEO_FILTERS, withFilter, type VideoFilterId } from '@/lib/filters';
 import { DURATION_OPTIONS, TIMER_DELAYS, formatClock, isVideoLengthAllowed, recordLimit, shouldStopRecording } from '@/lib/recording';
 import { followVideo } from '@/lib/sound';
@@ -409,6 +409,7 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
     try {
       setProgress(0);
       const uploadedUrl = await uploadVideoToCloudinary(videoFile, setProgress);
+      warmPlayback(uploadedUrl);
       // A track from the phone is uploaded next to the video; built-in tracks already have a link.
       const trackUrl = sound ? (sound.file ? await uploadVideoToCloudinary(sound.file) : sound.url) : null;
       const { data: created, error: insertError } = await supabase.from('videos').insert({

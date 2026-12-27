@@ -50,6 +50,8 @@ export default function VideoCard({
   const muted = useMuted();
   const [userPaused, setUserPaused] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  /** True while the video on screen has run out of downloaded footage and waits for more. */
+  const [buffering, setBuffering] = useState(false);
   const [landscape, setLandscape] = useState(false);
   const [burst, setBurst] = useState(0);
   const [followAnim, setFollowAnim] = useState<FollowAnim>('idle');
@@ -63,6 +65,7 @@ export default function VideoCard({
     setShownId(video.id);
     setUserPaused(false);
     setLoaded(false);
+    setBuffering(false);
     setLandscape(false);
     setBurst(0);
     setFollowAnim('idle');
@@ -219,7 +222,11 @@ export default function VideoCard({
         data-feed
         data-active={active}
         data-music={hasMusic}
+        onWaiting={() => setBuffering(true)}
+        onPlaying={() => setBuffering(false)}
+        onPause={() => setBuffering(false)}
         onCanPlay={(event) => {
+          setBuffering(false);
           if (active && !userPausedRef.current && event.currentTarget.paused) playSafely(event.currentTarget);
         }}
         onLoadedData={(event) => {
@@ -246,6 +253,12 @@ export default function VideoCard({
           <VolumeX className="h-4 w-4" />
           Включить звук
         </button>
+      )}
+
+      {active && buffering && !userPaused && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center" data-testid="buffering">
+          <div className="h-10 w-10 animate-spin rounded-full border-4 border-white/20 border-t-white/80" />
+        </div>
       )}
 
       {active && userPaused && (

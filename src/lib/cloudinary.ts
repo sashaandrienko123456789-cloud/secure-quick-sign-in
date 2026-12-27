@@ -17,6 +17,18 @@ export function playbackUrl(url: string): string {
   return url.replace(UPLOAD_SEGMENT, `${UPLOAD_SEGMENT}${PLAYBACK_TRANSFORM}/`);
 }
 
+/**
+ * Asks Cloudinary to prepare the feed version of a freshly uploaded video right away, so the
+ * first viewers do not wait for it. Only the answer's start is read, never the whole file.
+ */
+export function warmPlayback(url: string): void {
+  if (!isCloudinaryVideo(url) || typeof fetch === 'undefined') return;
+  const controller = new AbortController();
+  fetch(playbackUrl(url), { mode: 'no-cors', signal: controller.signal })
+    .then(() => controller.abort())
+    .catch(() => undefined);
+}
+
 /** First-frame cover image for a Cloudinary video; null for any other link. */
 export function coverUrl(url: string): string | null {
   if (!isCloudinaryVideo(url)) return null;

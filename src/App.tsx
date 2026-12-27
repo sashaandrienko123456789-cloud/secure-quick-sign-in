@@ -113,8 +113,9 @@ export default function App() {
     };
   }, []);
 
+  // The spinner shows only before the first load: a later reload keeps the feed on screen,
+  // otherwise the video being watched would be torn down and started over.
   const loadVideos = useCallback(async (userId?: string) => {
-    setLoading(true);
     const videosRes = await supabase
       .from('videos')
       .select(
@@ -223,32 +224,38 @@ export default function App() {
     setProfileVisitors(hydrated);
   }, []);
 
+  // Keyed by the person, not by the session object: the session is re-issued every time the
+  // app comes back to the foreground, and that must not reload the feed.
+  const userId = session?.user.id ?? null;
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
   useEffect(() => {
     if (authLoading) return;
-    if (!session) {
+    const user = sessionRef.current?.user;
+    if (!userId || !user) {
       setProfile(null);
       setViewedVideoIds(new Set());
       loadVideos();
       return;
     }
 
-    ensureProfile(session.user)
+    ensureProfile(user)
       .then(async (rawProfile) => {
         const [avatarUrl, bannerUrl] = await Promise.all([
           resolveMediaUrl(rawProfile.avatar_url),
           resolveMediaUrl(rawProfile.banner_url),
         ]);
         setProfile({ ...rawProfile, avatar_url: avatarUrl, banner_url: bannerUrl });
-        await loadVideos(session.user.id);
-        await loadProfileVisitors(session.user.id);
+        await loadVideos(userId);
+        await loadProfileVisitors(userId);
         const [followersRes, followingRes] = await Promise.all([
-          supabase.from('follows').select('follower_id', { count: 'exact', head: true }).eq('following_id', session.user.id),
-          supabase.from('follows').select('following_id', { count: 'exact', head: true }).eq('follower_id', session.user.id),
+          supabase.from('follows').select('follower_id', { count: 'exact', head: true }).eq('following_id', userId),
+          supabase.from('follows').select('following_id', { count: 'exact', head: true }).eq('follower_id', userId),
         ]);
         setProfileStats({ followers: followersRes.count ?? 0, following: followingRes.count ?? 0 });
       })
       .catch(() => setError('Не удалось загрузить профиль'));
-  }, [authLoading, session, loadVideos, loadProfileVisitors]);
+  }, [authLoading, userId, loadVideos, loadProfileVisitors]);
 
   // Someone else's profile: read the person and their real follower counts.
   useEffect(() => {
@@ -277,11 +284,11 @@ export default function App() {
   }, [session?.user.id, profileViewId]);
 
   useEffect(() => {
-    if (!session || !profileViewId || profileViewId === session.user.id) return;
+    if (!userId || !profileViewId || profileViewId === userId) return;
     supabase.rpc('record_profile_view', { p_profile_id: profileViewId }).then(({ error: visitError }) => {
       if (visitError) console.error('profile visit tracking failed', visitError);
     });
-  }, [session, profileViewId]);
+  }, [userId, profileViewId]);
 
   const preferredTags = useMemo(() => {
     const tags = new Set<string>();
