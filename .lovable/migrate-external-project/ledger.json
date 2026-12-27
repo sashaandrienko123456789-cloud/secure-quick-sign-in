@@ -1,0 +1,79 @@
+[
+ {
+  "capability": "code",
+  "source": "code archive smooth-ios-video-playback (TanStack Start)",
+  "outcome": "migrate",
+  "status": "verified",
+  "next_action": "signed-in flows not exercised in this project"
+ },
+ {
+  "capability": "schema",
+  "source": "drizzle/migrations in archive",
+  "outcome": "migrate",
+  "status": "applied",
+  "next_action": "signed-in access not exercised"
+ },
+ {
+  "capability": "records",
+  "source": "Lovable Cloud of the original project (not exported)",
+  "outcome": "migrate",
+  "status": "pending",
+  "next_action": "user exports application tables as CSV/JSON if this project replaces the original; demo rows meanwhile"
+ },
+ {
+  "capability": "auth identities",
+  "source": "email/password, Google",
+  "outcome": "email and Google set up; Telegram sign-in built; Apple shows a \"coming soon\" notice",
+  "status": "pending",
+  "next_action": "owner adds TELEGRAM_BOT_TOKEN and links the site domain to the bot; user export of users still pending"
+ },
+ {
+  "capability": "authorization",
+  "source": "RLS policies",
+  "outcome": "migrate",
+  "status": "applied",
+  "next_action": "signed-in access not exercised"
+ },
+ {
+  "capability": "uploaded file bytes",
+  "source": "user-media bucket (avatars, banners)",
+  "outcome": "migrate",
+  "status": "pending",
+  "next_action": "user provides stored files"
+ },
+ {
+  "capability": "external providers",
+  "source": "Cloudinary (unsigned upload preset)",
+  "outcome": "preserved",
+  "status": "preserved, upload not exercised",
+  "next_action": "none"
+ },
+ {
+  "capability": "built-in music tracks",
+  "source": "published site assets",
+  "outcome": "migrate",
+  "status": "migrated",
+  "next_action": "none"
+ },
+ {
+  "capability": "public endpoints / webhooks / schedules",
+  "source": "none in source",
+  "outcome": "n/a",
+  "status": "verified",
+  "next_action": "none"
+ },
+ {
+  "capability": "cutover",
+  "source": "swipe-reel-social.lovable.app",
+  "outcome": "unchanged",
+  "status": "pending",
+  "next_action": "user decides whether to move to this project or apply the player fix in the original"
+ },
+ {
+  "capability": "secrets",
+  "source": "TELEGRAM_BOT_TOKEN",
+  "outcome": "requested",
+  "status": "pending",
+  "next_action": "owner enters the bot token in the secure form"
+ }
+]

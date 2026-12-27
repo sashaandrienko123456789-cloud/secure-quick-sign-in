@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1798387401035,
+      "tag": "0000_flash_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798387409711,
+      "tag": "0001_saves_like_notifications_messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798387426302,
+      "tag": "0002_views_guests_share_stories",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798387435783,
+      "tag": "0003_telegram_accounts",
+      "breakpoints": true
+    }
+  ]
+}

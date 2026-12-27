@@ -28,3 +28,13 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- The app is one client-only screen-state SPA (`src/App.tsx`) mounted at `/` inside `ClientOnly`; screens are tabs and overlays, not routes (the one extra route is `/reset-password`, the target of the reset email). Why: imported as-is, and everything depends on the browser session.
+- Data is read and written from the browser through the Lovable Cloud client under RLS; the only server functions are the sign-ins in `src/lib/auth.functions.ts`: @username (resolves the email server-side so emails never reach the browser) and Telegram. Why: same as the source app.
+- Uploaded videos go to Cloudinary (`src/lib/cloudinary.ts`); Cloud storage holds only avatars and banners. Why: owner's choice for smooth playback.
+- Every feed uses `SwipeFeed` + `VideoCard`, with sound state in `src/lib/sound.ts`, play and release helpers in `src/lib/playback.ts`, tap rules in `src/lib/taps.ts`. Why: one player behaviour everywhere.
+- `SwipeFeed` reuses three slides (never keyed by video id), waiting videos are primed on `touchend`/`click`, the incoming `play()` runs synchronously in `pointerup`, and unmuting never happens on `touchstart`/`pointerdown`. Why: iPhone Safari grants sound per video element and only inside a gesture.
+- Styling keeps the source's raw Tailwind colour utilities instead of semantic tokens. Why: preserves the imported design.
+- Telegram sign-in is a server function, not an edge function: it checks the widget's signature with `TELEGRAM_BOT_TOKEN`, links accounts in the server-only `telegram_accounts` table (never a column on the publicly readable `profiles`), and only links an auth user whose `app_metadata.telegram_id` matches. Why: this stack has no edge functions, and Telegram ids must stay private and unforgeable.
