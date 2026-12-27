@@ -2,12 +2,12 @@ import {
   useCallback,
   useEffect,
   useRef,
-  useState,
   type PointerEvent,
   type ReactNode,
   type WheelEvent,
 } from "react";
-import { startInGesture } from "@/lib/playback";
+import { flushSync } from "react-dom";
+import { soundForGesture, startInGesture } from "@/lib/playback";
 import { setMuted } from "@/lib/sound";
 import { timed } from "@/lib/stall-probe";
 import { swipeDelta } from "@/lib/swipe";
@@ -22,7 +22,11 @@ type Props<T extends { id: string }> = {
 
 const DRAG_START_PX = 6;
 // A gentle start and a long soft landing: the swipe still fires at once, the slide settles calmly.
-const GLIDE = "transform 280ms cubic-bezier(0.32, 0.72, 0, 1)";
+const GLIDE_MS = 280;
+const GLIDE = `transform ${GLIDE_MS}ms cubic-bezier(0.32, 0.72, 0, 1)`;
+// Starting a video with sound freezes an iPhone for most of a second. It waits until the phone
+// has begun the glide, which then runs on its own while the video is being started.
+const MEDIA_DELAY_MS = 48;
 
 /** Vertical swipe feed that keeps only three items mounted around the current one. */
 export default function SwipeFeed<T extends { id: string }>({
@@ -43,20 +47,43 @@ export default function SwipeFeed<T extends { id: string }>({
   const suppressClick = useRef(false);
   const wheelLockedUntil = useRef(0);
   const last = items.length - 1;
-  const [history, setHistory] = useState({ current: index, previous: index });
-  if (history.current !== index) setHistory({ current: index, previous: history.current });
 
   // Three neighbouring items are always mounted, also at both ends of the list.
   const windowStart = (center: number) => Math.max(0, Math.min(center - 1, items.length - 3));
   const start = windowStart(index);
-  const previousStart = windowStart(history.previous);
 
+  /** The turn that is gliding right now; the slides themselves change only when it lands. */
+  const pending = useRef<{ next: number; timer: number } | null>(null);
+
+  // Lands the turn: the slides take their new places and the track returns in the same frame.
+  const land = useCallback(() => {
+    const turn = pending.current;
+    if (!turn) return;
+    pending.current = null;
+    window.clearTimeout(turn.timer);
+    flushSync(() => onIndexChange(turn.next));
+    setDrag(0, false);
+  }, [onIndexChange]);
+
+  // Only the track glides, one screen up or down: nothing is redrawn until it has landed, so
+  // the glide keeps running even while the phone is busy starting the next video.
   const go = useCallback(
     (delta: number) => {
       const next = Math.max(0, Math.min(last, index + delta));
-      if (next !== index) onIndexChange(next);
+      if (next === index || pending.current) return;
+      const height = containerRef.current?.clientHeight ?? 0;
+      setDrag((index - next) * height, true);
+      pending.current = { next, timer: window.setTimeout(land, GLIDE_MS + 120) };
     },
-    [index, last, onIndexChange],
+    [index, last, land],
+  );
+
+  useEffect(
+    () => () => {
+      if (pending.current) window.clearTimeout(pending.current.timer);
+      pending.current = null;
+    },
+    [],
   );
 
   // The finger moves one wrapper around the slides directly: nothing is redrawn by React and
@@ -106,6 +133,8 @@ export default function SwipeFeed<T extends { id: string }>({
     if (event.pointerType === "mouse" && event.button !== 0) return;
     // Only the first finger swipes; a second one must not take the swipe over.
     if (gesture.current && gesture.current.id !== event.pointerId) return;
+    // A new swipe during a glide starts from the slide that glide was heading to.
+    land();
     gesture.current = {
       y: event.clientY,
       id: event.pointerId,
@@ -143,9 +172,10 @@ export default function SwipeFeed<T extends { id: string }>({
     gesture.current = null;
     if (!current.moved) return;
     suppressClick.current = true;
-    // Glides back together with the slides, which move by one screen at the same pace.
-    timed("drag", () => setDrag(0, true));
-    if (cancelled) return;
+    if (cancelled) {
+      setDrag(0, true);
+      return;
+    }
     const dy = event.clientY - current.y;
     const first = current.trail[0];
     const latest = current.trail.at(-1);
@@ -157,10 +187,19 @@ export default function SwipeFeed<T extends { id: string }>({
     const incoming = containerRef.current?.querySelector<HTMLVideoElement>(
       `[data-slide="${index + delta}"] video`,
     );
-    if (delta === 0 || !incoming) return;
-    timed("sound", () => setMuted(false));
-    timed("play", () => startInGesture(incoming));
+    if (delta === 0 || !incoming) {
+      setDrag(0, true);
+      return;
+    }
     timed("turn", () => go(delta));
+    // A short timer still counts as part of the touch, so the video may start with sound.
+    window.setTimeout(() => {
+      timed("sound", () => {
+        setMuted(false);
+        soundForGesture(incoming);
+      });
+      timed("play", () => startInGesture(incoming));
+    }, MEDIA_DELAY_MS);
   }
 
   function onWheel(event: WheelEvent<HTMLDivElement>) {
@@ -185,24 +224,26 @@ export default function SwipeFeed<T extends { id: string }>({
         event.stopPropagation();
       }}
     >
-      <div ref={trackRef} className="absolute inset-0 will-change-transform">
+      <div
+        ref={trackRef}
+        data-testid="swipe-track"
+        className="absolute inset-0 will-change-transform"
+        onTransitionEnd={(event) => {
+          if (event.target === event.currentTarget) land();
+        }}
+      >
         {/* Three slides are reused for the whole feed, never recreated: iPhone Safari gives the
             right to play with sound to each video element separately. */}
         {[0, 1, 2].map((slot) => {
           const itemIndex = start + ((slot - (start % 3) + 3) % 3);
           const item = items[itemIndex];
           if (!item) return null;
-          // A slide that has just received another video jumps into place instead of crossing the screen.
-          const reused = itemIndex < previousStart || itemIndex > previousStart + 2;
           return (
             <div
               key={slot}
               data-slide={itemIndex}
-              className="absolute inset-0 will-change-transform"
-              style={{
-                transform: `translate3d(0, ${(itemIndex - index) * 100}%, 0)`,
-                transition: reused ? "none" : GLIDE,
-              }}
+              className="absolute inset-0"
+              style={{ transform: `translate3d(0, ${(itemIndex - index) * 100}%, 0)` }}
             >
               {/* The current video and its two neighbours load ahead, so a swipe either way
                   starts at once; a slide further away waits. */}

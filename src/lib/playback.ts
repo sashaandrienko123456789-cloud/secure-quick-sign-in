@@ -18,13 +18,18 @@ export function playSafely(el: HTMLVideoElement): void {
   });
 }
 
+/** Gives the incoming slide the sound it will start with. */
+export function soundForGesture(el: HTMLVideoElement): void {
+  warming.delete(el);
+  el.muted = el.dataset['music'] === 'true' || !isUserInteracted;
+}
+
 /**
  * Starts the incoming slide from inside the swipe gesture itself. iPhone Safari only lets a
  * video start with sound when play() is called while the finger is being lifted, not later.
  */
 export function startInGesture(el: HTMLVideoElement): void {
-  warming.delete(el);
-  el.muted = el.dataset['music'] === 'true' || !isUserInteracted;
+  soundForGesture(el);
   // A refusal here is handled by playSafely once the slide becomes active.
   el.play().catch(() => undefined);
 }

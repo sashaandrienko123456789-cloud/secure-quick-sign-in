@@ -97,6 +97,9 @@ async function swipeUp() {
     fireEvent.pointerDown(feed, { clientY: 500, pointerId: 1 });
     fireEvent.pointerMove(feed, { clientY: 200, pointerId: 1 });
     fireEvent.pointerUp(feed, { clientY: 200, pointerId: 1 });
+    // The video starts a moment after the finger lifts, and the slides change when the glide lands.
+    await new Promise((resolve) => setTimeout(resolve, 70));
+    fireEvent.transitionEnd(screen.getByTestId('swipe-track'));
   });
 }
 
