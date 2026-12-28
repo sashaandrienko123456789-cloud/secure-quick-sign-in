@@ -514,10 +514,12 @@ export type Database = {
       videos: {
         Row: {
           audio_url: string | null
+          auto_edit: boolean
           created_at: string
           description: string | null
           id: string
           music_name: string | null
+          photo_urls: string[]
           shares_count: number
           thumb_url: string | null
           user_id: string
@@ -527,10 +529,12 @@ export type Database = {
         ComputedFields: never
         Insert: {
           audio_url?: string | null
+          auto_edit?: boolean
           created_at?: string
           description?: string | null
           id?: string
           music_name?: string | null
+          photo_urls?: string[]
           shares_count?: number
           thumb_url?: string | null
           user_id: string
@@ -539,10 +543,12 @@ export type Database = {
         }
         Update: {
           audio_url?: string | null
+          auto_edit?: boolean
           created_at?: string
           description?: string | null
           id?: string
           music_name?: string | null
+          photo_urls?: string[]
           shares_count?: number
           thumb_url?: string | null
           user_id?: string
