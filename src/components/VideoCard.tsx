@@ -1,20 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Bookmark, Check, Heart, MessageCircle, Music2, Play, Plus, VolumeX } from 'lucide-react';
+import { Check, Heart, Music2, Play, Plus } from 'lucide-react';
+import { NeonAvatarButton, NeonBookmarkIcon, NeonCommentIcon, NeonHeartIcon, NeonShareIcon } from '@/components/NeonButtons';
 import { formatCount } from '@/lib/format';
 import { coverUrl, playbackUrl } from '@/lib/cloudinary';
 import { filterCss } from '@/lib/filters';
-import { playSafely, releaseIfRemoved, warmUp } from '@/lib/playback';
 import { justUnlocked, playMusicWith, registerActiveVideo, setMuted, unlockSound, useMuted } from '@/lib/sound';
 import { soundSrc, soundVolume } from '@/lib/tracks';
-import { reportVideoWait, timed } from '@/lib/stall-probe';
 import { createTapHandler } from '@/lib/taps';
 import type { Video } from '@/lib/types';
 
 type Props = {
   video: Video;
   active: boolean;
-  /** 'auto' for the current and the next slide, 'none' for the rest. */
-  preload: 'auto' | 'none';
   liked: boolean;
   saved: boolean;
   isOwn: boolean;
@@ -26,6 +23,10 @@ type Props = {
   /** Returns false when the follow could not start (for example, the visitor is signed out). */
   onFollow: (authorId: string) => boolean;
   onOpenProfile: (authorId: string) => void;
+  /** The author has an active story: the avatar gets the story ring and opens the story. */
+  hasStory?: boolean | undefined;
+  onOpenStory?: ((authorId: string) => void) | undefined;
+  onShare?: ((video: Video) => void) | undefined;
   extraAction?: ReactNode | undefined;
 };
 
@@ -34,7 +35,6 @@ type FollowAnim = 'idle' | 'done' | 'fading';
 export default function VideoCard({
   video,
   active,
-  preload,
   liked,
   saved,
   isOwn,
@@ -45,34 +45,21 @@ export default function VideoCard({
   onTagClick,
   onFollow,
   onOpenProfile,
+  hasStory = false,
+  onOpenStory,
+  onShare,
   extraAction,
 }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const muted = useMuted();
   const [userPaused, setUserPaused] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  /** True while the video on screen has run out of downloaded footage and waits for more. */
-  const [buffering, setBuffering] = useState(false);
   const [landscape, setLandscape] = useState(false);
-  /** When the video on screen began to wait for footage; 0 while it plays. */
-  const waitingSince = useRef(0);
   const [burst, setBurst] = useState(0);
   const [followAnim, setFollowAnim] = useState<FollowAnim>('idle');
-  /** Id of the video that is on screen in this card; null while the card waits. */
-  const activeId = useRef<string | null>(null);
+  const wasActive = useRef(false);
   const userPausedRef = useRef(false);
   userPausedRef.current = userPaused;
-  // The feed reuses its cards, so everything about the previous video is forgotten.
-  const [shownId, setShownId] = useState(video.id);
-  if (shownId !== video.id) {
-    setShownId(video.id);
-    setUserPaused(false);
-    setLoaded(false);
-    setBuffering(false);
-    setLandscape(false);
-    setBurst(0);
-    setFollowAnim('idle');
-  }
   // A video with a chosen track plays silently: the track replaces its own sound.
   const hasMusic = Boolean(video.audio_url);
 
@@ -104,34 +91,24 @@ export default function VideoCard({
     []
   );
 
-  useEffect(() => () => taps.cancel(), [taps, video.id]);
+  useEffect(() => () => taps.cancel(), [taps]);
 
   useEffect(() => {
     const el = videoRef.current;
-    return () => {
-      if (el) releaseIfRemoved(el);
-    };
-  }, []);
-
-  useEffect(() => timed('card', () => {
-    const el = videoRef.current;
     if (!el) return;
     if (!active) {
-      activeId.current = null;
-      waitingSince.current = 0;
+      wasActive.current = false;
       el.pause();
       el.muted = true;
       return;
     }
-    const fresh = activeId.current !== video.id;
+    const fresh = !wasActive.current;
     if (fresh) {
-      activeId.current = video.id;
+      wasActive.current = true;
       userPausedRef.current = false;
       setUserPaused(false);
       try {
-        // A video the swipe has already started is left alone: rewinding it now, while it
-        // plays on screen, would blank the picture. Only one that still stands is rewound.
-        if (el.paused && el.currentTime > 0.3) el.currentTime = 0;
+        el.currentTime = 0;
       } catch {
         // not seekable yet
       }
@@ -140,31 +117,14 @@ export default function VideoCard({
     }
     el.muted = hasMusic || (!fresh && muted);
     if (!fresh && userPausedRef.current) return;
-    playSafely(el);
-  }), [active, muted, hasMusic, video.id]);
-
-  // The next slide is loaded ahead, so the swipe to it does not wait on its cover.
-  useEffect(() => {
-    const el = videoRef.current;
-    if (active || preload !== 'auto' || !el) return;
-    const cancel = timed('warm', () => warmUp(el));
-    return () => {
-      cancel();
-      // Still off screen: a warm-up cut short must not keep playing there.
-      if (el.dataset['active'] !== 'true' && !el.paused) el.pause();
-    };
-  }, [active, preload, video.id]);
-
-  // iPhone stops the video when the app goes to the background: start it again on return.
-  useEffect(() => {
-    if (!active) return;
-    const resume = () => {
-      const el = videoRef.current;
-      if (el && !document.hidden && el.paused && !userPausedRef.current) playSafely(el);
-    };
-    document.addEventListener('visibilitychange', resume);
-    return () => document.removeEventListener('visibilitychange', resume);
-  }, [active]);
+    el.play().catch((error: unknown) => {
+      // The browser refused to start with sound: play silently until the next touch.
+      if (el.muted || !(error instanceof DOMException) || error.name !== 'NotAllowedError') return;
+      el.muted = true;
+      setMuted(true);
+      el.play().catch(() => {});
+    });
+  }, [active, muted, hasMusic]);
 
   // The first touch anywhere gives the video on screen its sound back.
   useEffect(() => {
@@ -192,18 +152,7 @@ export default function VideoCard({
   }, [followAnim]);
 
   function handleTap() {
-    timed('tap', respondToTap);
-  }
-
-  function respondToTap() {
     if (muted) unlockSound();
-    const el = videoRef.current;
-    if (el && el.paused && !userPausedRef.current) {
-      // A stuck video starts on the touch itself; it must not wait for the double-tap delay.
-      playSafely(el);
-      taps.tap(true);
-      return;
-    }
     if (justUnlocked()) {
       // The touch that turned the sound on does not also pause the video.
       taps.tap(true);
@@ -234,29 +183,10 @@ export default function VideoCard({
         src={playbackUrl(video.video_url)}
         poster={poster}
         playsInline
-        webkit-playsinline="true"
-        // Only the slide on screen: autoplay on a neighbour would override preload="none".
-        autoPlay={active}
+        autoPlay
         loop
         muted={!active || muted || hasMusic}
-        preload={preload}
-        data-feed
-        data-active={active}
-        data-music={hasMusic}
-        onWaiting={() => {
-          setBuffering(true);
-          if (active && !waitingSince.current) waitingSince.current = performance.now();
-        }}
-        onPlaying={(event) => {
-          setBuffering(false);
-          if (waitingSince.current) reportVideoWait(event.currentTarget, performance.now() - waitingSince.current);
-          waitingSince.current = 0;
-        }}
-        onPause={() => setBuffering(false)}
-        onCanPlay={(event) => {
-          setBuffering(false);
-          if (active && !userPausedRef.current && event.currentTarget.paused) playSafely(event.currentTarget);
-        }}
+        preload="auto"
         onLoadedData={(event) => {
           setLoaded(true);
           setLandscape(event.currentTarget.videoWidth > event.currentTarget.videoHeight);
@@ -272,23 +202,6 @@ export default function VideoCard({
 
       <div className="absolute inset-0" data-testid="video-tap-area" onClick={handleTap} />
 
-      {active && muted && (
-        <button
-          type="button"
-          onClick={unlockSound}
-          className="absolute left-4 top-16 flex items-center gap-2 rounded-full bg-black/60 py-2 pl-3 pr-4 text-sm font-semibold text-white backdrop-blur-sm active:scale-95"
-        >
-          <VolumeX className="h-4 w-4" />
-          Включить звук
-        </button>
-      )}
-
-      {active && buffering && !userPaused && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center" data-testid="buffering">
-          <div className="h-10 w-10 animate-spin rounded-full border-4 border-white/20 border-t-white/80" />
-        </div>
-      )}
-
       {active && userPaused && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center" data-testid="pause-icon">
           <Play className="h-20 w-20 fill-white/70 text-white/70" />
@@ -301,7 +214,7 @@ export default function VideoCard({
         </div>
       )}
 
-      <div className="pointer-events-none absolute bottom-20 left-4 right-20 text-white">
+      <div className="pointer-events-none absolute bottom-[calc(var(--nav-h)+20px)] left-4 right-20 text-white">
         <p className="mb-1 text-[15px] font-semibold">@{video.profiles.username}</p>
         <p className="mb-2 text-sm leading-snug">
           {parts.map((part, i) =>
@@ -320,20 +233,14 @@ export default function VideoCard({
         </div>
       </div>
 
-      <div className="absolute bottom-20 right-3 flex flex-col items-center gap-5 text-white">
+      <div className="absolute bottom-[calc(var(--nav-h)+20px)] right-1.5 flex flex-col items-center gap-4 text-white">
         <div className="relative mb-2 h-12 w-12">
-          <button
-            onClick={() => onOpenProfile(video.user_id)}
-            aria-label={`Профиль @${video.profiles.username}`}
-            className="h-12 w-12 overflow-hidden rounded-full border-2 border-white bg-neutral-700"
-          >
-            {video.profiles.avatar_url && <img src={video.profiles.avatar_url} alt="" className="h-full w-full object-cover" />}
-          </button>
+          <NeonAvatarButton avatarUrl={video.profiles.avatar_url} story={hasStory} label={hasStory ? `История @${video.profiles.username}` : `Профиль @${video.profiles.username}`} onClick={() => (hasStory && onOpenStory ? onOpenStory(video.user_id) : onOpenProfile(video.user_id))} />
           {showFollowBadge && (
             <button
               onClick={handleFollow}
               aria-label={followAnim === 'idle' ? 'Подписаться' : 'Вы подписаны'}
-              className={`absolute -bottom-2.5 left-1/2 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full bg-rose-500 text-white shadow-md transition-all duration-300 ${
+              className={`absolute -bottom-2.5 left-1/2 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full bg-linear-to-br from-[#38bdf8] to-[#8b5cf6] text-white shadow-[0_0_6px_rgba(99,102,241,0.9)] transition-all duration-300 ${
                 followAnim === 'fading' ? 'scale-50 opacity-0' : 'scale-100 opacity-100'
               }`}
             >
@@ -342,17 +249,23 @@ export default function VideoCard({
           )}
         </div>
         <button onClick={() => onLike(video)} aria-label="Нравится" className="flex flex-col items-center gap-1 transition-transform active:scale-90">
-          <Heart className={`h-8 w-8 transition-colors ${liked ? 'fill-rose-500 text-rose-500' : 'text-white'}`} />
+          <NeonHeartIcon className="h-9 w-9" active={liked} />
           <span className="text-xs font-medium">{formatCount(video.likes_count)}</span>
         </button>
         <button onClick={() => onOpenComments(video)} aria-label="Комментарии" className="flex flex-col items-center gap-1 transition-transform active:scale-90">
-          <MessageCircle className="h-8 w-8" />
+          <NeonCommentIcon className="h-9 w-9" />
           <span className="text-xs font-medium">{formatCount(video.comments_count)}</span>
         </button>
         <button onClick={() => onSave(video)} className="flex flex-col items-center gap-1 transition-transform active:scale-90">
-          <Bookmark className={`h-8 w-8 transition-colors ${saved ? 'fill-amber-400 text-amber-400' : 'text-white'}`} />
+          <NeonBookmarkIcon className="h-9 w-9" active={saved} />
           <span className="text-xs font-medium">Сохранить</span>
         </button>
+        {onShare && (
+          <button onClick={() => onShare(video)} aria-label="Поделиться" className="flex flex-col items-center gap-1 transition-transform active:scale-90">
+            <NeonShareIcon className="h-9 w-9" />
+            <span className="text-xs font-medium">Поделиться</span>
+          </button>
+        )}
         {extraAction}
       </div>
     </div>

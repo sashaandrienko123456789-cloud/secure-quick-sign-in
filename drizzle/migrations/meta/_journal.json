@@ -29,6 +29,13 @@
       "when": 1798387435783,
       "tag": "0003_telegram_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798440269081,
+      "tag": "0004_story_views",
+      "breakpoints": true
     }
   ]
 }

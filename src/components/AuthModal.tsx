@@ -3,9 +3,7 @@ import { useServerFn } from '@tanstack/react-start';
 import { AtSign, Eye, EyeOff, LoaderCircle, Lock, Mail, User, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { lovable } from '@/integrations/lovable';
-import { loginWithTelegram, loginWithUsername } from '@/lib/auth.functions';
-import TelegramLoginButton from '@/components/TelegramLoginButton';
-import type { TelegramAuthPayload } from '@/lib/telegram-verify';
+import { loginWithUsername } from '@/lib/auth.functions';
 import { setRememberMe } from '@/lib/remember';
 import { isValidUsername, normalizeUsername, parseLoginIdentifier } from '@/lib/username';
 
@@ -78,7 +76,6 @@ export default function AuthModal({ onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const usernameLogin = useServerFn(loginWithUsername);
-  const telegramLogin = useServerFn(loginWithTelegram);
 
   function switchMode(next: Mode) {
     setMode(next);
@@ -162,45 +159,18 @@ export default function AuthModal({ onClose }: Props) {
     }
   }
 
-  async function google() {
+  async function social(provider: 'google' | 'apple') {
     setError(null);
     setNotice(null);
     setBusy(true);
     try {
-      const result = await lovable.auth.signInWithOAuth('google', { redirect_uri: window.location.origin });
+      const result = await lovable.auth.signInWithOAuth(provider, { redirect_uri: window.location.origin });
       if (result.error) throw result.error;
       if (!result.redirected) setRememberMe(true);
     } catch (cause) {
-      console.error('google sign-in failed', cause);
+      console.error('social sign-in failed', cause);
       const reason = cause instanceof Error ? cause.message : String(cause);
-      setError(`Не удалось войти через Google: ${reason}`);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function apple() {
-    setError(null);
-    setNotice('Вход через Apple скоро станет доступен — воспользуйтесь Telegram или Google');
-  }
-
-  async function telegram(user: TelegramAuthPayload) {
-    setError(null);
-    setNotice(null);
-    setBusy(true);
-    try {
-      const result = await telegramLogin({ data: user });
-      if (!result.ok) throw new Error(result.error);
-      const { error: sessionError } = await supabase.auth.setSession({
-        access_token: result.access_token,
-        refresh_token: result.refresh_token,
-      });
-      if (sessionError) throw sessionError;
-      setRememberMe(true);
-    } catch (cause) {
-      console.error('telegram sign-in failed', cause);
-      const reason = cause instanceof Error ? cause.message : String(cause);
-      setError(`Не удалось войти через Telegram: ${reason}`);
+      setError(`Не удалось войти через ${provider === 'google' ? 'Google' : 'Apple'}: ${reason}`);
     } finally {
       setBusy(false);
     }
@@ -245,7 +215,7 @@ export default function AuthModal({ onClose }: Props) {
   );
 
   return (
-    <div className="fixed inset-0 z-50 h-[100dvh] w-full overflow-hidden bg-[#0a0a0f]">
+    <div className="absolute inset-0 z-50 overflow-y-auto bg-[#0a0a0f]">
       <button
         onClick={onClose}
         aria-label="Закрыть"
@@ -253,7 +223,6 @@ export default function AuthModal({ onClose }: Props) {
       >
         <X className="h-5 w-5" />
       </button>
-      <div className="h-full w-full overflow-y-auto overflow-x-hidden overscroll-contain">
       <div className="flex min-h-full items-center justify-center px-4 py-10">
         <AuthCard>
           <FlashLogo />
@@ -375,7 +344,7 @@ export default function AuthModal({ onClose }: Props) {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => void google()}
+                  onClick={() => void social('google')}
                   aria-label="Войти через Google"
                   className="flex h-12 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] disabled:opacity-60"
                 >
@@ -389,7 +358,7 @@ export default function AuthModal({ onClose }: Props) {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={apple}
+                  onClick={() => void social('apple')}
                   aria-label="Войти через Apple"
                   className="flex h-12 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] disabled:opacity-60"
                 >
@@ -397,16 +366,22 @@ export default function AuthModal({ onClose }: Props) {
                     <path d="M17.05 12.54c-.03-2.6 2.12-3.85 2.22-3.91-1.21-1.77-3.09-2.01-3.76-2.04-1.6-.16-3.12.94-3.93.94-.81 0-2.06-.92-3.39-.89-1.74.03-3.35 1.01-4.25 2.57-1.81 3.14-.46 7.79 1.3 10.34.86 1.25 1.89 2.65 3.24 2.6 1.3-.05 1.79-.84 3.36-.84 1.57 0 2.01.84 3.39.81 1.4-.03 2.29-1.27 3.14-2.53.99-1.45 1.4-2.85 1.42-2.92-.03-.01-2.72-1.04-2.74-4.13ZM14.47 4.9c.72-.87 1.2-2.08 1.07-3.28-1.03.04-2.28.69-3.02 1.55-.66.77-1.24 2-1.09 3.18 1.15.09 2.32-.58 3.04-1.45Z" />
                   </svg>
                 </button>
-                <TelegramLoginButton
+                <button
+                  type="button"
                   disabled={busy}
-                  onAuth={(user) => void telegram(user)}
-                  onMessage={(text) => { setError(null); setNotice(text); }}
-                />
+                  onClick={() => { setError(null); setNotice('Вход через Telegram пока недоступен — войдите по email, @username или через Google.'); }}
+                  aria-label="Войти через Telegram"
+                  className="flex h-12 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] disabled:opacity-60"
+                >
+                  <svg viewBox="0 0 24 24" className="h-6 w-6" aria-hidden="true">
+                    <circle cx="12" cy="12" r="12" fill="#29A9EB" />
+                    <path fill="#fff" d="m5.4 11.7 11.2-4.3c.5-.2 1 .1.8.9l-1.9 9c-.1.6-.5.8-1 .5l-2.9-2.1-1.4 1.3c-.2.2-.3.3-.6.3l.2-3 5.4-4.9c.2-.2 0-.3-.3-.1l-6.7 4.2-2.9-.9c-.6-.2-.6-.6.1-.9Z" />
+                  </svg>
+                </button>
               </div>
             </>
           )}
         </AuthCard>
-      </div>
       </div>
     </div>
   );

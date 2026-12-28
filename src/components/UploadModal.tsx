@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Grid3x3, Images, LoaderCircle, Music, Pause, Play, SwitchCamera, Timer, Upload, Volume2, X, Zap } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { MAX_UPLOAD_SIZE } from '@/lib/storage';
-import { firstFrameUrl, uploadVideoToCloudinary, warmPlayback } from '@/lib/cloudinary';
+import { uploadVideoToCloudinary } from '@/lib/cloudinary';
 import { VIDEO_FILTERS, withFilter, type VideoFilterId } from '@/lib/filters';
 import { DURATION_OPTIONS, TIMER_DELAYS, formatClock, isVideoLengthAllowed, recordLimit, shouldStopRecording } from '@/lib/recording';
 import { followVideo } from '@/lib/sound';
@@ -11,7 +11,7 @@ import { BUILT_IN_TRACKS, withVolume, type Sound } from '@/lib/tracks';
 type Props = {
   profileId: string;
   onClose: () => void;
-  onUploaded: (videoId: string) => void;
+  onUploaded: () => void;
 };
 
 type Stage = 'camera' | 'preview';
@@ -20,37 +20,20 @@ type Facing = 'user' | 'environment';
 const RECORDER_TYPES = ['video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
 const RING = 2 * Math.PI * 36;
 
-/** A phone that never answers must not leave the screen silently waiting. */
-const DURATION_TIMEOUT_MS = 15_000;
-
 function readVideoDuration(file: File): Promise<number> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
     const probe = document.createElement('video');
-    const finish = (duration: number) => {
-      window.clearTimeout(timer);
-      probe.onloadedmetadata = null;
-      probe.onerror = null;
-      URL.revokeObjectURL(url);
-      resolve(duration);
-    };
-    const timer = window.setTimeout(() => finish(Number.NaN), DURATION_TIMEOUT_MS);
     probe.preload = 'metadata';
-    // iPhone reads a video it is not showing only when it is muted, inline and told to load.
-    probe.muted = true;
-    probe.playsInline = true;
-    probe.onloadedmetadata = () => finish(probe.duration);
-    probe.onerror = () => finish(Number.NaN);
+    probe.onloadedmetadata = () => {
+      URL.revokeObjectURL(url);
+      resolve(probe.duration);
+    };
+    probe.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(Number.NaN);
+    };
     probe.src = url;
-    probe.load();
-  });
-}
-
-/** Shows the chosen video moving; where the phone refuses sound, it plays silently. */
-function playPreview(video: HTMLVideoElement) {
-  void video.play()?.catch(() => {
-    video.muted = true;
-    void video.play()?.catch(() => undefined);
   });
 }
 
@@ -73,7 +56,6 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
   const [volume, setVolume] = useState(100);
   const [previewingId, setPreviewingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [opening, setOpening] = useState(false);
 
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -341,9 +323,7 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
       setNotice('Видео должно быть меньше 100 МБ.');
       return;
     }
-    setOpening(true);
     const duration = await readVideoDuration(file);
-    setOpening(false);
     if (!isVideoLengthAllowed(duration)) {
       setNotice(Number.isFinite(duration) ? 'Видео длиннее 5 минут. Выберите ролик покороче.' : 'Не удалось определить длительность видео. Выберите другой файл.');
       return;
@@ -409,19 +389,18 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
     try {
       setProgress(0);
       const uploadedUrl = await uploadVideoToCloudinary(videoFile, setProgress);
-      warmPlayback(uploadedUrl);
       // A track from the phone is uploaded next to the video; built-in tracks already have a link.
       const trackUrl = sound ? (sound.file ? await uploadVideoToCloudinary(sound.file) : sound.url) : null;
-      const { data: created, error: insertError } = await supabase.from('videos').insert({
+      const { error: insertError } = await supabase.from('videos').insert({
         user_id: profileId,
         video_url: withFilter(uploadedUrl, filter),
         thumb_url: null,
         description: description.trim(),
         music_name: sound?.name ?? 'Оригинальный звук',
         audio_url: trackUrl ? withVolume(trackUrl, volume) : null,
-      }).select('id').single();
+      });
       if (insertError) throw insertError;
-      onUploaded(created.id);
+      onUploaded();
     } catch (cause) {
       console.error('video upload failed', cause);
       setError('Не удалось опубликовать видео. Проверьте соединение и попробуйте ещё раз.');
@@ -532,9 +511,7 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
             {previewUrl && (
               <video
                 ref={previewVideoRef}
-                src={firstFrameUrl(previewUrl)}
-                preload="auto"
-                onLoadedMetadata={(event) => playPreview(event.currentTarget)}
+                src={previewUrl}
                 controls
                 loop
                 playsInline
@@ -653,13 +630,6 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
         <p className="absolute left-4 right-16 top-16 rounded-xl bg-black/70 px-3 py-2 text-center text-sm text-white" role="alert">{notice}</p>
       )}
 
-      {opening && (
-        <p className="absolute left-4 right-16 top-16 flex items-center justify-center gap-2 rounded-xl bg-black/70 px-3 py-2 text-sm text-white" role="status">
-          <LoaderCircle className="h-4 w-4 animate-spin" />
-          Открываем видео…
-        </p>
-      )}
-
       {/* Right: tools */}
       <div className="absolute right-3 top-16 flex flex-col items-center gap-4">
         <ToolButton label="Свет" active={light} onClick={toggleLight}>
@@ -702,7 +672,7 @@ export default function UploadModal({ profileId, onClose, onUploaded }: Props) {
 
         <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-4">
           <div className="flex justify-start">
-            <label className={`flex cursor-pointer flex-col items-center gap-1 ${busy || opening ? 'pointer-events-none opacity-40' : ''}`}>
+            <label className={`flex cursor-pointer flex-col items-center gap-1 ${busy ? 'pointer-events-none opacity-40' : ''}`}>
               <span className="flex h-11 w-11 items-center justify-center rounded-lg border-2 border-white bg-white/15 text-white">
                 <Images className="h-5 w-5" />
               </span>

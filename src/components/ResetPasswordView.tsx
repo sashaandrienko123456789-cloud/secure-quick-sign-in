@@ -37,7 +37,7 @@ export default function ResetPasswordView() {
   }
 
   return (
-    <div className="fixed inset-0 h-[100dvh] w-full overflow-y-auto overflow-x-hidden overscroll-contain bg-[#0a0a0f]">
+    <div className="fixed inset-0 overflow-y-auto bg-[#0a0a0f]">
       <div className="flex min-h-full items-center justify-center px-4 py-10">
         <AuthCard>
           <FlashLogo />

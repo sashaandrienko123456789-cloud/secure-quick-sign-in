@@ -1,17 +1,17 @@
 [
  {
   "capability": "code",
-  "source": "code archive smooth-ios-video-playback (TanStack Start)",
+  "source": "code archive screenshot-match (TanStack Start), replaced the earlier import on owner request",
   "outcome": "migrate",
-  "status": "verified",
-  "next_action": "signed-in flows not exercised in this project"
+  "status": "pending",
+  "next_action": "guest feed checked; signed-in flows, stories and upload not exercised"
  },
  {
   "capability": "schema",
   "source": "drizzle/migrations in archive",
   "outcome": "migrate",
   "status": "applied",
-  "next_action": "signed-in access not exercised"
+  "next_action": "story_views added; telegram_accounts table kept unused; signed-in access not exercised"
  },
  {
   "capability": "records",
@@ -23,9 +23,9 @@
  {
   "capability": "auth identities",
   "source": "email/password, Google",
-  "outcome": "email and Google set up; Telegram sign-in built; Apple shows a \"coming soon\" notice",
+  "outcome": "email, @username and Google; Telegram and Apple buttons show a notice (Telegram sign-in removed with the replacement)",
   "status": "pending",
-  "next_action": "owner links the site domain to the bot in BotFather (/setdomain); user export of users still pending"
+  "next_action": "user export of users still pending"
  },
  {
   "capability": "authorization",
@@ -72,7 +72,7 @@
  {
   "capability": "secrets",
   "source": "TELEGRAM_BOT_TOKEN",
-  "outcome": "saved",
+  "outcome": "saved, no longer used by the app",
   "status": "verified",
   "next_action": "none"
  }

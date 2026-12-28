@@ -61,11 +61,10 @@ export default function ProfileVideoViewer({ videos, initialIndex, currentUserId
           items={videos}
           index={safeIndex}
           onIndexChange={setIndex}
-          renderItem={(item, active, preload) => (
+          renderItem={(item, active) => (
             <VideoCard
               video={item}
               active={active}
-              preload={preload}
               liked={item.liked_by_me}
               saved={item.saved_by_me}
               isOwn={item.user_id === currentUserId}
@@ -95,7 +94,7 @@ export default function ProfileVideoViewer({ videos, initialIndex, currentUserId
           {safeIndex + 1}/{videos.length}
         </span>
         {confirmDelete && (
-          <div className="absolute inset-0 z-30 flex items-end bg-black/60 p-4 sm:items-center sm:justify-center">
+          <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 p-4 pb-[calc(var(--nav-h)+16px)]">
             <div className="w-full rounded-3xl bg-white p-5 sm:max-w-sm">
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="text-lg font-black text-neutral-950">Удалить видео?</h2>

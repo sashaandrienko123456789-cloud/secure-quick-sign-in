@@ -134,7 +134,7 @@ export default function ShareSheet({ video, me, onClose, onLogin, onShared, onSt
       return;
     }
     setStoryState('done');
-    setNote({ text: 'Добавлено в вашу историю на 24 часа', error: false });
+    setNote({ text: 'Опубликовано в вашу историю на 24 часа', error: false });
     onStoryAdded();
     countShare();
   }

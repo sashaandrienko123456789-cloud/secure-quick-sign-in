@@ -136,11 +136,6 @@ export default function CommentsPanel({ video, currentUserId, onClose, onCountCh
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
-        // An interrupted touch must not leave the panel hanging halfway down.
-        onTouchCancel={() => {
-          setSheetOffset(0);
-          touchStartY.current = null;
-        }}
         style={{ transform: `translateY(${sheetOffset}px)` }}
         className="relative max-h-[75%] min-h-[42%] flex flex-col rounded-t-[28px] bg-white shadow-2xl transition-transform duration-200 animate-[slideUp_0.25s_ease-out]"
       >
