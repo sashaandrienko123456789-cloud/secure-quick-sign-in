@@ -14,6 +14,40 @@ export type Database = {
   }
   public: {
     Tables: {
+      chat_clears: {
+        Row: {
+          cleared_at: string
+          peer_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          cleared_at?: string
+          peer_id: string
+          user_id?: string
+        }
+        Update: {
+          cleared_at?: string
+          peer_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "chat_clears_peer_id_fkey"
+            columns: ["peer_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "chat_clears_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       comment_likes: {
         Row: {
           comment_id: string
@@ -116,6 +150,88 @@ export type Database = {
           {
             foreignKeyName: "follows_following_id_fkey"
             columns: ["following_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      live_comments: {
+        Row: {
+          content: string
+          created_at: string
+          id: string
+          stream_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          content: string
+          created_at?: string
+          id?: string
+          stream_id: string
+          user_id?: string
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          id?: string
+          stream_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "live_comments_stream_id_fkey"
+            columns: ["stream_id"]
+            isOneToOne: false
+            referencedRelation: "live_streams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "live_comments_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      live_streams: {
+        Row: {
+          id: string
+          is_live: boolean
+          last_ping_at: string
+          likes_count: number
+          password: string
+          stream_id: string
+          title: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          is_live?: boolean
+          last_ping_at?: string
+          likes_count?: number
+          password: string
+          stream_id: string
+          title?: string
+          user_id?: string
+        }
+        Update: {
+          id?: string
+          is_live?: boolean
+          last_ping_at?: string
+          likes_count?: number
+          password?: string
+          stream_id?: string
+          title?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "live_streams_user_id_fkey"
+            columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
@@ -570,6 +686,25 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      active_live_streams: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          avatar_url: string
+          display_name: string
+          id: string
+          likes_count: number
+          password: string
+          stream_id: string
+          title: string
+          user_id: string
+          username: string
+        }[]
+      }
+      clear_chat: { Args: { p_peer_id: string }; Returns: string }
+      increment_stream_likes: {
+        Args: { amount: number; stream_row_id: string }
+        Returns: number
+      }
       increment_video_shares: {
         Args: { p_video_id: string }
         Returns: undefined
@@ -578,6 +713,7 @@ export type Database = {
         Args: { p_video_id: string }
         Returns: undefined
       }
+      ping_live_stream: { Args: { stream_row_id: string }; Returns: undefined }
       record_profile_view: {
         Args: { p_profile_id: string }
         Returns: undefined

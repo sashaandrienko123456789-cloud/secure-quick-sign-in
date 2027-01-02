@@ -43,6 +43,13 @@
       "when": 1798440526273,
       "tag": "0005_photo_posts",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798923237577,
+      "tag": "0006_live_streams_chat_clears",
+      "breakpoints": true
     }
   ]
 }
