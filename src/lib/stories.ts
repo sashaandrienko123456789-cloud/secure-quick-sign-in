@@ -1,4 +1,4 @@
-import { supabase } from '@/lib/supabase';
+import { supabase } from '@/integrations/supabase/client';
 import { resolveMediaUrl } from '@/lib/storage';
 import type { ChatPeer } from '@/lib/chats';
 

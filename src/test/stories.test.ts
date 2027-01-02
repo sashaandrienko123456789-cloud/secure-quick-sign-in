@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/lib/supabase', () => ({ supabase: {} }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 
 import { followedStoryAuthors, groupStories, isStoryActive, type Story } from '@/lib/stories';
 

@@ -635,7 +635,7 @@ export type Database = {
           description: string | null
           id: string
           music_name: string | null
-          photo_urls: string[]
+          photo_urls: string[] | null
           shares_count: number
           thumb_url: string | null
           user_id: string
@@ -650,7 +650,7 @@ export type Database = {
           description?: string | null
           id?: string
           music_name?: string | null
-          photo_urls?: string[]
+          photo_urls?: string[] | null
           shares_count?: number
           thumb_url?: string | null
           user_id: string
@@ -664,7 +664,7 @@ export type Database = {
           description?: string | null
           id?: string
           music_name?: string | null
-          photo_urls?: string[]
+          photo_urls?: string[] | null
           shares_count?: number
           thumb_url?: string | null
           user_id?: string

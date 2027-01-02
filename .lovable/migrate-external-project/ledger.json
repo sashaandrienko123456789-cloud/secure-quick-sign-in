@@ -1,17 +1,17 @@
 [
  {
   "capability": "code",
-  "source": "code archive screenshot-match (TanStack Start), replaced the earlier import on owner request",
+  "source": "code archive live-story-circle (TanStack Start), replaced the screenshot-match import on owner request",
   "outcome": "migrate",
   "status": "pending",
-  "next_action": "guest feed checked; signed-in flows, stories and upload not exercised"
+  "next_action": "guest feed checked; signed-in flows, upload, live streams not exercised"
  },
  {
   "capability": "schema",
   "source": "drizzle/migrations in archive",
   "outcome": "migrate",
   "status": "applied",
-  "next_action": "story_views added; telegram_accounts table kept unused; signed-in access not exercised"
+  "next_action": "live_streams, live_comments, chat_clears added; videos.photo_urls made nullable; telegram_accounts kept unused; signed-in access not exercised"
  },
  {
   "capability": "records",
@@ -50,9 +50,9 @@
  },
  {
   "capability": "built-in music tracks",
-  "source": "published site assets",
+  "source": "synthesised in the browser (src/lib/builtInAudio.ts)",
   "outcome": "migrate",
-  "status": "migrated",
+  "status": "not exercised on a phone",
   "next_action": "none"
  },
  {
@@ -75,5 +75,12 @@
   "outcome": "saved, no longer used by the app",
   "status": "verified",
   "next_action": "none"
+ },
+ {
+  "capability": "live streams",
+  "source": "VDO.Ninja iframes + live_streams/live_comments",
+  "outcome": "migrate",
+  "status": "pending",
+  "next_action": "owner tests with two phones"
  }
 ]

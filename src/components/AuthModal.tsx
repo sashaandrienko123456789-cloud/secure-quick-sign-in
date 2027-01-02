@@ -1,6 +1,8 @@
 import { FormEvent, ReactNode, useState } from 'react';
 import { useServerFn } from '@tanstack/react-start';
-import { AtSign, Eye, EyeOff, LoaderCircle, Lock, Mail, User, X } from 'lucide-react';
+import { AtSign, Check, ChevronDown, Eye, EyeOff, Globe, LoaderCircle, Lock, Mail, User, X } from 'lucide-react';
+import { AUTH_TEXTS, LANGS, setLang, useLang, type Lang } from '@/lib/i18n';
+import { LEGAL_DOCS, type LegalKind } from '@/lib/legal';
 import { supabase } from '@/lib/supabase';
 import { lovable } from '@/integrations/lovable';
 import { loginWithUsername } from '@/lib/auth.functions';
@@ -13,15 +15,20 @@ type Props = {
 
 type Mode = 'login' | 'signup' | 'reset';
 
-const FIELD =
-  'w-full rounded-xl border border-white/10 bg-white/[0.03] py-3 pl-11 text-[15px] text-white placeholder:text-neutral-500 outline-hidden transition focus:border-sky-400/70 focus:bg-white/[0.05]';
+// 16px text: a smaller size makes the iPhone zoom into the field and the screen slides sideways.
+export const AUTH_FIELD =
+  'block w-full min-w-0 rounded-xl border border-[#2b2f3e] bg-[#1c1f2a] py-3 pl-[42px] text-base text-white placeholder:text-[#5b6275] outline-hidden transition-[border-color,box-shadow] focus:border-sky-400 focus:shadow-[0_0_0_3px_rgba(56,189,248,0.12)]';
+const FIELD = AUTH_FIELD;
 
-function Field({ label, icon, children }: { label: string; icon: ReactNode; children: ReactNode }) {
+export const AUTH_SUBMIT =
+  'flex w-full items-center justify-center gap-2 rounded-[14px] bg-linear-to-r from-[#22d3ee] to-[#8b5cf6] py-3.5 text-[15px] font-semibold text-white shadow-[0_6px_20px_rgba(56,189,248,0.22)] transition-opacity active:opacity-90 disabled:cursor-not-allowed disabled:opacity-60';
+
+export function Field({ label, icon, children }: { label: string; icon: ReactNode; children: ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-sm font-medium text-neutral-200">{label}</span>
+      <span className="mb-[7px] block text-[13px] font-medium text-[#e5e7eb]">{label}</span>
       <span className="relative block">
-        <span className="pointer-events-none absolute inset-y-0 left-0 flex w-11 items-center justify-center text-neutral-400">
+        <span className="pointer-events-none absolute inset-y-0 left-0 flex w-[46px] items-center justify-center text-[#8b92a5]">
           {icon}
         </span>
         {children}
@@ -30,37 +37,43 @@ function Field({ label, icon, children }: { label: string; icon: ReactNode; chil
   );
 }
 
-export function FlashLogo() {
+export function FlashLogo({ subtitle = 'короткие видео' }: { subtitle?: string | undefined }) {
   return (
-    <div className="text-center">
-      <div className="mx-auto h-16 w-16 rounded-2xl bg-linear-to-br from-cyan-400 via-sky-500 to-fuchsia-500 p-[1.5px] shadow-[0_0_28px_rgba(125,90,255,0.45)]">
-        <div className="flex h-full w-full items-center justify-center rounded-[14px] bg-[#14151f]">
-          <svg viewBox="0 0 24 24" className="h-7 w-7" aria-hidden="true">
-            <defs>
-              <linearGradient id="auth-bolt" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stopColor="#22d3ee" />
-                <stop offset="1" stopColor="#a855f7" />
-              </linearGradient>
-            </defs>
-            <path d="M13.5 2 4.5 13.5h6L9.5 22l10-12.5h-6.5Z" fill="url(#auth-bolt)" />
-          </svg>
-        </div>
+    <div className="flex items-center justify-center gap-2.5">
+      <svg viewBox="0 0 48 48" fill="none" className="h-[42px] w-[42px] shrink-0" aria-hidden="true">
+        <defs>
+          <linearGradient id="auth-bolt" x1="8" y1="4" x2="40" y2="44" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#22d3ee" />
+            <stop offset="100%" stopColor="#a855f7" />
+          </linearGradient>
+        </defs>
+        <path d="M27 4L10 27H24L21 44L38 21H24L27 4Z" stroke="url(#auth-bolt)" strokeWidth="3" strokeLinejoin="round" />
+      </svg>
+      <div>
+        <p className="bg-linear-to-r from-[#22d3ee] to-[#a855f7] bg-clip-text text-[28px] font-extrabold leading-[1.05] tracking-[0.5px] text-transparent">FLASH</p>
+        <p className="mt-0.5 text-[13px] text-[#8b92a5]">{subtitle}</p>
       </div>
-      <p className="mt-4 text-3xl font-extrabold tracking-tight text-white">Flash</p>
-      <p className="mt-1 text-sm tracking-wide text-neutral-400">короткие видео</p>
+    </div>
+  );
+}
+
+/**
+ * The still frame of every sign-in screen: it fills the screen, scrolls only up and down,
+ * never sideways, and keeps the logo at the same height whatever form is shown below it.
+ */
+export function AuthScreen({ children, fixed = false }: { children: ReactNode; fixed?: boolean | undefined }) {
+  return (
+    <div
+      data-testid="auth-screen"
+      className={`${fixed ? 'fixed' : 'absolute'} inset-0 z-50 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain bg-[#0e1015]`}
+    >
+      <div className="mx-auto box-border w-full max-w-[440px] px-5 pb-10 pt-[max(12px,env(safe-area-inset-top))]">{children}</div>
     </div>
   );
 }
 
 export function AuthCard({ children }: { children: ReactNode }) {
-  return (
-    <div className="relative w-full max-w-sm">
-      <div className="pointer-events-none absolute -inset-6 rounded-[3rem] bg-linear-to-br from-sky-500/20 via-purple-600/20 to-pink-500/20 blur-2xl" />
-      <div className="relative rounded-3xl bg-linear-to-br from-sky-400/50 via-purple-500/50 to-pink-500/50 p-px shadow-[0_0_40px_rgba(120,80,255,0.18)]">
-        <div className="rounded-[23px] bg-[#12131a] px-5 pb-6 pt-7">{children}</div>
-      </div>
-    </div>
-  );
+  return <div className="w-full min-w-0">{children}</div>;
 }
 
 export default function AuthModal({ onClose }: Props) {
@@ -69,13 +82,17 @@ export default function AuthModal({ onClose }: Props) {
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [displayName, setDisplayName] = useState('');
   const [remember, setRemember] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const usernameLogin = useServerFn(loginWithUsername);
+  const lang = useLang();
+  const t = AUTH_TEXTS[lang];
+  const [langOpen, setLangOpen] = useState(false);
+  const [pendingLang, setPendingLang] = useState<Lang>(lang);
+  const [legal, setLegal] = useState<LegalKind | null>(null);
 
   function switchMode(next: Mode) {
     setMode(next);
@@ -89,7 +106,7 @@ export default function AuthModal({ onClose }: Props) {
       const { error: signInError } = await supabase.auth.signInWithPassword({ email: who.email, password });
       if (signInError) throw signInError;
     } else {
-      if (!who.username) throw new Error('Введите email или @username');
+      if (!who.username) throw new Error(t.needIdentifier);
       const result = await usernameLogin({ data: { username: who.username, password } });
       if (!result.ok) throw new Error(result.error);
       const { error: sessionError } = await supabase.auth.setSession({
@@ -104,7 +121,7 @@ export default function AuthModal({ onClose }: Props) {
   async function signup() {
     const handle = normalizeUsername(username);
     if (!isValidUsername(handle)) {
-      throw new Error('@username: от 3 до 24 символов — латинские буквы, цифры, «_» и «.»');
+      throw new Error(t.usernameRules);
     }
     const { data: taken, error: lookupError } = await supabase
       .from('profiles')
@@ -112,13 +129,14 @@ export default function AuthModal({ onClose }: Props) {
       .ilike('username', handle.replace(/[\\_%]/g, '\\$&'))
       .limit(1);
     if (lookupError) throw lookupError;
-    if (taken && taken.length > 0) throw new Error(`Имя @${handle} уже занято`);
+    if (taken && taken.length > 0) throw new Error(t.usernameTaken(handle));
 
     const result = await supabase.auth.signUp({
       email: email.trim(),
       password,
       options: {
-        data: { display_name: displayName.trim(), username: handle },
+        // The form asks only for the @username; the shown name starts as the same and is edited in the profile.
+        data: { display_name: handle, username: handle },
         emailRedirectTo: window.location.origin,
       },
     });
@@ -126,7 +144,7 @@ export default function AuthModal({ onClose }: Props) {
     if (result.data.session) {
       setRememberMe(true);
     } else {
-      setNotice('Аккаунт создан. Мы отправили письмо — подтвердите email по ссылке из него, затем войдите.');
+      setNotice(t.signupDone);
     }
   }
 
@@ -135,7 +153,7 @@ export default function AuthModal({ onClose }: Props) {
       redirectTo: `${window.location.origin}/reset-password`,
     });
     if (resetError) throw resetError;
-    setNotice('Если такой email зарегистрирован, мы отправили на него ссылку для сброса пароля.');
+    setNotice(t.resetSent);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -152,14 +170,14 @@ export default function AuthModal({ onClose }: Props) {
       // Show the exact reason the sign-in service returned, so the cause is visible.
       const reason = cause instanceof Error ? cause.message : String(cause);
       const prefix =
-        mode === 'login' ? 'Не удалось войти' : mode === 'signup' ? 'Не удалось создать аккаунт' : 'Не удалось отправить письмо';
+        mode === 'login' ? t.loginFailed : mode === 'signup' ? t.signupFailed : t.resetFailed;
       setError(`${prefix}: ${reason}`);
     } finally {
       setBusy(false);
     }
   }
 
-  async function social(provider: 'google' | 'apple') {
+  async function social(provider: 'google') {
     setError(null);
     setNotice(null);
     setBusy(true);
@@ -170,19 +188,21 @@ export default function AuthModal({ onClose }: Props) {
     } catch (cause) {
       console.error('social sign-in failed', cause);
       const reason = cause instanceof Error ? cause.message : String(cause);
-      setError(`Не удалось войти через ${provider === 'google' ? 'Google' : 'Apple'}: ${reason}`);
+      setError(`${t.googleFailed}: ${reason}`);
     } finally {
       setBusy(false);
     }
   }
 
+  const agreement = mode === 'signup' ? t.agreeRegister : t.agreeLogin;
+
   const passwordField = (
-    <Field label="Пароль" icon={<Lock className="h-[18px] w-[18px]" />}>
+    <Field label={t.passwordLabel} icon={<Lock className="h-[18px] w-[18px]" strokeWidth={1.8} />}>
       <input
         value={password}
         onChange={(event) => setPassword(event.target.value)}
         type={showPassword ? 'text' : 'password'}
-        placeholder={mode === 'login' ? 'Введите пароль' : 'Не короче 6 символов'}
+        placeholder={mode === 'login' ? '••••••••••••' : t.createPassPlaceholder}
         required
         minLength={6}
         autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
@@ -191,22 +211,22 @@ export default function AuthModal({ onClose }: Props) {
       <button
         type="button"
         onClick={() => setShowPassword((shown) => !shown)}
-        aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
+        aria-label={showPassword ? t.hidePassword : t.showPassword}
         aria-pressed={showPassword}
-        className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-neutral-400"
+        className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-[#8b92a5]"
       >
-        {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+        {showPassword ? <EyeOff className="h-[18px] w-[18px]" strokeWidth={1.8} /> : <Eye className="h-[18px] w-[18px]" strokeWidth={1.8} />}
       </button>
     </Field>
   );
 
   const emailField = (
-    <Field label="Email" icon={<Mail className="h-[18px] w-[18px]" />}>
+    <Field label="Email" icon={<Mail className="h-[18px] w-[18px]" strokeWidth={1.8} />}>
       <input
         value={email}
         onChange={(event) => setEmail(event.target.value)}
         type="email"
-        placeholder="you@example.com"
+        placeholder="your@email.com"
         required
         autoComplete="email"
         className={`${FIELD} pr-4`}
@@ -215,173 +235,244 @@ export default function AuthModal({ onClose }: Props) {
   );
 
   return (
-    <div className="absolute inset-0 z-50 overflow-y-auto bg-[#0a0a0f]">
-      <button
-        onClick={onClose}
-        aria-label="Закрыть"
-        className="absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-neutral-300"
-      >
-        <X className="h-5 w-5" />
-      </button>
-      <div className="flex min-h-full items-center justify-center px-4 py-10">
-        <AuthCard>
-          <FlashLogo />
+    <>
+    <AuthScreen>
+      <AuthCard>
+        <div className="mb-4 flex h-9 items-center justify-between">
+          <button
+            type="button"
+            onClick={() => { setPendingLang(lang); setLangOpen(true); }}
+            aria-label={t.language}
+            className="flex h-8 items-center gap-1.5 rounded-full border border-[#2b2f3e] bg-white/5 px-3 text-xs font-medium text-[#d1d5db]"
+          >
+            <Globe className="h-3.5 w-3.5" />
+            <span data-testid="lang-code">{LANGS.find((item) => item.id === lang)?.code}</span>
+            <ChevronDown className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t.close}
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#2b2f3e] bg-white/5 text-[#d1d5db]"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        <FlashLogo subtitle={t.subtitle} />
 
+        {/* The same height for the tabs and the reset heading, so the form never jumps. */}
+        <div className="mt-7 flex h-[46px] items-stretch">
           {mode !== 'reset' ? (
-            <div role="tablist" className="mt-6 grid grid-cols-2 rounded-2xl border border-white/10 bg-white/[0.03] p-1">
+            <div role="tablist" className="grid w-full grid-cols-2 gap-2.5">
               {(['login', 'signup'] as const).map((item) => (
                 <button
                   key={item}
                   role="tab"
                   aria-selected={mode === item}
                   onClick={() => switchMode(item)}
-                  className={`rounded-xl py-2.5 text-[15px] transition ${
-                    mode === item
-                      ? 'border border-white/15 bg-white/15 font-bold text-white shadow-sm'
-                      : 'border border-transparent font-medium text-neutral-400'
+                  className={`rounded-xl p-[1.5px] text-sm font-semibold ${
+                    mode === item ? 'bg-linear-to-r from-[#22d3ee] to-[#8b5cf6] text-white' : 'bg-[#1c1f2a] text-[#8b92a5]'
                   }`}
                 >
-                  {item === 'login' ? 'Вход' : 'Регистрация'}
+                  <span className={`flex h-full items-center justify-center rounded-[10.5px] ${mode === item ? 'bg-[#0e1015]' : ''}`}>
+                    {item === 'login' ? t.tabLogin : t.tabRegister}
+                  </span>
                 </button>
               ))}
             </div>
           ) : (
-            <div className="mt-6 text-center">
-              <p className="text-lg font-bold text-white">Сброс пароля</p>
-              <p className="mt-1 text-sm text-neutral-400">Укажите email аккаунта — пришлём ссылку для нового пароля.</p>
+            <p className="flex w-full items-center justify-center text-center text-lg font-bold leading-tight text-white">{t.resetTitle}</p>
+          )}
+        </div>
+
+        <form onSubmit={submit} className="mt-6 space-y-4">
+          {mode === 'reset' && <p className="text-center text-[13px] leading-snug text-[#8b92a5]">{t.resetHint}</p>}
+          {mode === 'login' && (
+            <Field label={t.loginIdLabel} icon={<User className="h-[18px] w-[18px]" strokeWidth={1.8} />}>
+              <input
+                value={identifier}
+                onChange={(event) => setIdentifier(event.target.value)}
+                placeholder={t.loginIdPlaceholder}
+                required
+                autoCapitalize="none"
+                autoCorrect="off"
+                autoComplete="username"
+                className={`${FIELD} pr-4`}
+              />
+            </Field>
+          )}
+          {mode === 'signup' && (
+            <Field label={t.usernameLabel} icon={<AtSign className="h-[18px] w-[18px]" strokeWidth={1.8} />}>
+              <input
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                placeholder="@username"
+                required
+                maxLength={25}
+                autoCapitalize="none"
+                autoCorrect="off"
+                autoComplete="username"
+                className={`${FIELD} pr-4`}
+              />
+            </Field>
+          )}
+          {mode !== 'login' && emailField}
+          {mode !== 'reset' && passwordField}
+
+          {mode === 'login' && (
+            <div className="flex items-center justify-between gap-3 text-[13px]">
+              <label className="flex min-w-0 items-center gap-2 text-[#d1d5db]">
+                <input
+                  type="checkbox"
+                  checked={remember}
+                  onChange={(event) => setRemember(event.target.checked)}
+                  className="h-4 w-4 shrink-0 rounded-sm accent-[#22d3ee]"
+                />
+                <span className="truncate">{t.rememberMe}</span>
+              </label>
+              <button type="button" onClick={() => switchMode('reset')} className="shrink-0 font-medium text-[#60a5fa]">
+                {t.forgotPass}
+              </button>
             </div>
           )}
 
-          <form onSubmit={submit} className="mt-5 space-y-4">
-            {mode === 'login' && (
-              <Field label="Email или имя пользователя" icon={<User className="h-[18px] w-[18px]" />}>
-                <input
-                  value={identifier}
-                  onChange={(event) => setIdentifier(event.target.value)}
-                  placeholder="you@example.com или @username"
-                  required
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  autoComplete="username"
-                  className={`${FIELD} pr-4`}
-                />
-              </Field>
-            )}
-            {mode === 'signup' && (
-              <>
-                <Field label="Имя" icon={<User className="h-[18px] w-[18px]" />}>
-                  <input
-                    value={displayName}
-                    onChange={(event) => setDisplayName(event.target.value)}
-                    placeholder="Как вас зовут"
-                    required
-                    maxLength={60}
-                    autoComplete="name"
-                    className={`${FIELD} pr-4`}
-                  />
-                </Field>
-                <Field label="Имя пользователя" icon={<AtSign className="h-[18px] w-[18px]" />}>
-                  <input
-                    value={username}
-                    onChange={(event) => setUsername(event.target.value)}
-                    placeholder="username"
-                    required
-                    maxLength={25}
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    autoComplete="username"
-                    className={`${FIELD} pr-4`}
-                  />
-                </Field>
-              </>
-            )}
-            {mode !== 'login' && emailField}
-            {mode !== 'reset' && passwordField}
+          {error && <p role="alert" className="break-words text-[13px] text-rose-400">{error}</p>}
+          {notice && <p role="status" className="break-words text-[13px] text-emerald-400">{notice}</p>}
 
-            {mode === 'login' && (
-              <div className="flex items-center justify-between gap-3 text-sm">
-                <label className="flex items-center gap-2.5 text-neutral-200">
-                  <input
-                    type="checkbox"
-                    checked={remember}
-                    onChange={(event) => setRemember(event.target.checked)}
-                    className="h-[18px] w-[18px] rounded-md accent-sky-400"
-                  />
-                  Запомнить меня
-                </label>
-                <button type="button" onClick={() => switchMode('reset')} className="font-medium text-sky-400">
-                  Забыли пароль?
-                </button>
-              </div>
-            )}
+          <button disabled={busy} className={AUTH_SUBMIT}>
+            {busy && <LoaderCircle className="h-4 w-4 animate-spin" />}
+            {mode === 'login' ? t.submitLogin : mode === 'signup' ? t.submitRegister : t.resetSubmit}
+          </button>
 
-            {error && <p role="alert" className="text-sm text-rose-400">{error}</p>}
-            {notice && <p role="status" className="text-sm text-emerald-400">{notice}</p>}
-
-            <button
-              disabled={busy}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-linear-to-r from-cyan-400 via-sky-500 to-purple-500 py-3.5 text-base font-semibold text-white shadow-[0_8px_24px_rgba(56,130,246,0.3)] disabled:opacity-60"
-            >
-              {busy && <LoaderCircle className="h-4 w-4 animate-spin" />}
-              {mode === 'login' ? 'Войти' : mode === 'signup' ? 'Создать аккаунт' : 'Отправить ссылку'}
+          {mode === 'reset' && (
+            <button type="button" onClick={() => switchMode('login')} className="block w-full text-center text-[13px] font-medium text-[#60a5fa]">
+              {t.backToLogin}
             </button>
-
-            {mode === 'reset' && (
-              <button type="button" onClick={() => switchMode('login')} className="block w-full text-center text-sm font-medium text-sky-400">
-                Вернуться ко входу
-              </button>
-            )}
-          </form>
-
-          {mode !== 'reset' && (
-            <>
-              <div className="mt-6 flex items-center gap-3">
-                <span className="h-px flex-1 bg-white/10" />
-                <span className="text-sm text-neutral-400">Или войти через</span>
-                <span className="h-px flex-1 bg-white/10" />
-              </div>
-              <div className="mt-4 grid grid-cols-3 gap-3">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void social('google')}
-                  aria-label="Войти через Google"
-                  className="flex h-12 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] disabled:opacity-60"
-                >
-                  <svg viewBox="0 0 24 24" className="h-6 w-6" aria-hidden="true">
-                    <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8Z" />
-                    <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24Z" />
-                    <path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.3a12 12 0 0 0 0 10.8l4-3.1Z" />
-                    <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8L20 3.1A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9Z" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void social('apple')}
-                  aria-label="Войти через Apple"
-                  className="flex h-12 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] disabled:opacity-60"
-                >
-                  <svg viewBox="0 0 24 24" className="h-6 w-6" fill="#fff" aria-hidden="true">
-                    <path d="M17.05 12.54c-.03-2.6 2.12-3.85 2.22-3.91-1.21-1.77-3.09-2.01-3.76-2.04-1.6-.16-3.12.94-3.93.94-.81 0-2.06-.92-3.39-.89-1.74.03-3.35 1.01-4.25 2.57-1.81 3.14-.46 7.79 1.3 10.34.86 1.25 1.89 2.65 3.24 2.6 1.3-.05 1.79-.84 3.36-.84 1.57 0 2.01.84 3.39.81 1.4-.03 2.29-1.27 3.14-2.53.99-1.45 1.4-2.85 1.42-2.92-.03-.01-2.72-1.04-2.74-4.13ZM14.47 4.9c.72-.87 1.2-2.08 1.07-3.28-1.03.04-2.28.69-3.02 1.55-.66.77-1.24 2-1.09 3.18 1.15.09 2.32-.58 3.04-1.45Z" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => { setError(null); setNotice('Вход через Telegram пока недоступен — войдите по email, @username или через Google.'); }}
-                  aria-label="Войти через Telegram"
-                  className="flex h-12 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] disabled:opacity-60"
-                >
-                  <svg viewBox="0 0 24 24" className="h-6 w-6" aria-hidden="true">
-                    <circle cx="12" cy="12" r="12" fill="#29A9EB" />
-                    <path fill="#fff" d="m5.4 11.7 11.2-4.3c.5-.2 1 .1.8.9l-1.9 9c-.1.6-.5.8-1 .5l-2.9-2.1-1.4 1.3c-.2.2-.3.3-.6.3l.2-3 5.4-4.9c.2-.2 0-.3-.3-.1l-6.7 4.2-2.9-.9c-.6-.2-.6-.6.1-.9Z" />
-                  </svg>
-                </button>
-              </div>
-            </>
           )}
-        </AuthCard>
+        </form>
+
+        {mode !== 'reset' && (
+          <>
+            <div className="mb-[18px] mt-[22px] flex items-center gap-3 text-xs text-[#8b92a5]">
+              <span className="h-px flex-1 bg-[#2b2f3e]" />
+              <span>{mode === 'login' ? t.orLoginWith : t.orRegWith}</span>
+              <span className="h-px flex-1 bg-[#2b2f3e]" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void social('google')}
+                aria-label={t.continueWith('Google')}
+                className="flex h-11 min-w-0 items-center justify-center gap-2.5 rounded-full border border-[#8E918F] bg-[#131314] px-3 text-sm font-medium text-[#E3E3E3] disabled:opacity-60"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" className="h-[18px] w-[18px] shrink-0" aria-hidden="true">
+                  <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z" />
+                  <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z" />
+                  <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z" />
+                  <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z" />
+                </svg>
+                <span>Google</span>
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => { setError(null); setNotice(t.telegramSoon); }}
+                aria-label={t.continueWith('Telegram')}
+                className="flex h-11 min-w-0 items-center justify-center gap-2.5 rounded-full border border-[#8E918F] bg-[#131314] px-3 text-sm font-medium text-[#E3E3E3] disabled:opacity-60"
+              >
+                <svg viewBox="0 0 24 24" className="h-[18px] w-[18px] shrink-0" aria-hidden="true">
+                  <circle cx="12" cy="12" r="11" fill="#26A5E4" />
+                  <path fill="#fff" d="M17.4 7.6 6.3 11.9c-.8.3-.8.8-.1 1l2.8.9 6.6-4.1c.3-.2.6-.1.4.1l-5.3 4.8-.2 2.9c.3 0 .4-.1.6-.3l1.4-1.3 2.9 2.1c.5.3.9.1 1-.5l1.9-8.8c.2-.8-.3-1.1-.9-.9z" />
+                </svg>
+                <span>Telegram</span>
+              </button>
+            </div>
+            <p className="mx-auto mt-6 max-w-[310px] text-center text-[11.5px] leading-normal text-[#8b92a5]" data-testid="auth-agreement">
+              {agreement.lead}
+              <button type="button" onClick={() => setLegal('terms')} className="text-[#60a5fa]">{agreement.terms}</button>
+              {agreement.middle}
+              <button type="button" onClick={() => setLegal('privacy')} className="text-[#60a5fa]">{agreement.privacy}</button>
+              {agreement.tail}
+            </p>
+          </>
+        )}
+      </AuthCard>
+    </AuthScreen>
+
+    {langOpen && (
+      <Sheet title={t.language} closeLabel={t.close} onClose={() => setLangOpen(false)} testId="lang-sheet">
+        <div className="mb-[18px] space-y-2">
+          {LANGS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={pendingLang === item.id}
+              onClick={() => setPendingLang(item.id)}
+              className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-3 text-sm text-white ${
+                pendingLang === item.id ? 'border-[#60a5fa] bg-sky-400/10' : 'border-[#2b2f3e] bg-[#1c1f2a]'
+              }`}
+            >
+              <span className="flex items-center gap-3">
+                <span className="w-7 rounded-sm bg-white/10 py-0.5 text-center text-[10px] font-bold text-[#d1d5db]">{item.code}</span>
+                {item.name}
+              </span>
+              {pendingLang === item.id && <Check className="h-[18px] w-[18px] text-[#60a5fa]" strokeWidth={2.5} />}
+            </button>
+          ))}
+        </div>
+        <button type="button" onClick={() => { setLang(pendingLang); setLangOpen(false); }} className={AUTH_SUBMIT}>
+          {AUTH_TEXTS[pendingLang].apply}
+        </button>
+      </Sheet>
+    )}
+
+    {legal && (
+      <Sheet title={LEGAL_DOCS[lang][legal].title} closeLabel={t.close} onClose={() => setLegal(null)} testId="legal-sheet">
+        <div className="mb-4 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain pr-1.5 text-[13px] leading-relaxed text-[#d1d5db]">
+          {LEGAL_DOCS[lang][legal].blocks.map((block, index) =>
+            block.kind === 'list' ? (
+              <ul key={index} className="mb-2 list-disc space-y-1 pl-[18px]">
+                {block.items.map((line, lineIndex) => <li key={lineIndex}>{line}</li>)}
+              </ul>
+            ) : block.kind === 'heading' ? (
+              <h4 key={index} className="mb-1.5 mt-3.5 text-sm font-semibold text-white">{block.text}</h4>
+            ) : block.kind === 'meta' ? (
+              <p key={index} className="mb-3 text-[11.5px] text-[#8b92a5]">{block.text}</p>
+            ) : (
+              <p key={index} className="mb-2">{block.text}</p>
+            )
+          )}
+        </div>
+        <button type="button" onClick={() => setLegal(null)} className={AUTH_SUBMIT}>{t.legalOk}</button>
+      </Sheet>
+    )}
+    </>
+  );
+}
+
+/** Bottom sheet over the sign-in screen: it slides no further than the screen and scrolls only inside. */
+function Sheet({ title, closeLabel, onClose, testId, children }: { title: string; closeLabel: string; onClose: () => void; testId: string; children: ReactNode }) {
+  return (
+    <div
+      className="absolute inset-0 z-[60] flex items-end justify-center overflow-hidden bg-black/65 backdrop-blur-xs sm:items-center"
+      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        data-testid={testId}
+        className="flex max-h-[82%] w-full max-w-[480px] flex-col rounded-t-3xl border-t border-[#2b2f3e] bg-[#171a23] px-5 pb-[max(24px,env(safe-area-inset-bottom))] pt-3 sm:rounded-3xl sm:border"
+      >
+        <div className="mx-auto mb-3.5 h-1 w-9 shrink-0 rounded-full bg-[#374151]" />
+        <div className="mb-4 flex shrink-0 items-center justify-between gap-3">
+          <p className="min-w-0 text-base font-semibold text-white">{title}</p>
+          <button type="button" onClick={onClose} aria-label={closeLabel} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/10 text-[#9ca3af]">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        {children}
       </div>
     </div>
   );

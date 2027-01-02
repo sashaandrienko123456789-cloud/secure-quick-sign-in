@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Check, Clapperboard, Heart, Inbox, MessageCircle, Plus } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { supabase } from '@/integrations/supabase/client';
 import { resolveMediaUrl } from '@/lib/storage';
 import { timeAgo } from '@/lib/format';
-import { groupConversations, type ChatMessageRow, type ChatPeer, type Conversation } from '@/lib/chats';
+import { groupConversations, withoutDeletedChats, type ChatMessageRow, type ChatPeer, type Conversation } from '@/lib/chats';
 import VideoThumb from '@/components/VideoThumb';
 import StoryAvatar from '@/components/StoryAvatar';
+import type { LiveStream } from '@/lib/live';
 
 type Notice = {
   id: string;
@@ -23,6 +24,9 @@ type Props = {
   hasMyStory: boolean;
   /** People the user follows who have an active story. */
   storyAuthors: ChatPeer[];
+  /** Streams running right now by people the user follows; shown first in the row. */
+  liveStreams: LiveStream[];
+  onOpenLive: (stream: LiveStream) => void;
   onOpenStory: (userId: string) => void;
   /** Changes whenever the chat list should be read again. */
   refreshKey: number;
@@ -36,15 +40,24 @@ type Props = {
 };
 
 const PEER_FIELDS = 'id, username, display_name, avatar_url';
+const NOTICE_LIMIT = 25;
 
-export default function InboxView({ userId, followingIds, myAvatarUrl, hasMyStory, storyAuthors, onOpenStory, refreshKey, onLoaded, onFollowBack, onLogin, onOpenChat, onOpenProfile, onOpenVideo }: Props) {
-  const [notices, setNotices] = useState<Notice[]>([]);
-  const [chats, setChats] = useState<Conversation[]>([]);
-  const [loading, setLoading] = useState(Boolean(userId));
+type NoticeRow = Omit<Notice, 'actor'> & { actor_id: string };
+type MessageRow = Omit<ChatMessageRow, 'sender' | 'recipient'>;
+
+// The last loaded inbox stays in memory, so opening the tab again shows it at once while it refreshes.
+let remembered: { userId: string; notices: Notice[]; chats: Conversation[] } | null = null;
+
+export default function InboxView({ userId, followingIds, myAvatarUrl, hasMyStory, storyAuthors, liveStreams, onOpenLive, onOpenStory, refreshKey, onLoaded, onFollowBack, onLogin, onOpenChat, onOpenProfile, onOpenVideo }: Props) {
+  const known = userId && remembered?.userId === userId ? remembered : null;
+  const [notices, setNotices] = useState<Notice[]>(known?.notices ?? []);
+  const [chats, setChats] = useState<Conversation[]>(known?.chats ?? []);
+  const [loading, setLoading] = useState(Boolean(userId) && !known);
   const [storyHint, setStoryHint] = useState(false);
 
   useEffect(() => {
     if (!userId) {
+      remembered = null;
       setNotices([]);
       setChats([]);
       setLoading(false);
@@ -55,20 +68,39 @@ export default function InboxView({ userId, followingIds, myAvatarUrl, hasMyStor
     Promise.all([
       supabase
         .from('notifications')
-        .select(`id, type, created_at, actor:profiles!notifications_actor_id_fkey(${PEER_FIELDS}), video:videos(id, video_url, thumb_url)`)
+        .select('id, type, created_at, actor_id, video:videos(id, video_url, thumb_url)')
         .eq('recipient_id', userId)
         .order('created_at', { ascending: false })
-        .limit(100),
+        .limit(NOTICE_LIMIT),
       supabase
         .from('messages')
-        .select(`id, body, video_id, created_at, sender_id, recipient_id, sender:profiles!messages_sender_id_fkey(${PEER_FIELDS}), recipient:profiles!messages_recipient_id_fkey(${PEER_FIELDS})`)
+        .select('id, body, video_id, created_at, sender_id, recipient_id')
         .order('created_at', { ascending: false })
         .limit(300),
-    ]).then(async ([noticesRes, messagesRes]) => {
+      supabase.from('chat_clears').select('peer_id, cleared_at').eq('user_id', userId),
+    ]).then(async ([noticesRes, messagesRes, clearsRes]) => {
       if (noticesRes.error) console.error('notifications load failed', noticesRes.error);
       if (messagesRes.error) console.error('chats load failed', messagesRes.error);
-      const rows = ((noticesRes.data ?? []) as unknown as Notice[]).filter((row) => row.actor);
-      const conversations = groupConversations((messagesRes.data ?? []) as unknown as ChatMessageRow[], userId);
+      const noticeRows = (noticesRes.data ?? []) as unknown as NoticeRow[];
+      if (clearsRes.error) console.error('deleted chats load failed', clearsRes.error);
+      const deletedAt = new Map((clearsRes.data ?? []).map((row) => [row.peer_id, row.cleared_at] as const));
+      const messageRows = withoutDeletedChats((messagesRes.data ?? []) as unknown as MessageRow[], userId, deletedAt);
+      // Everyone mentioned in the lists is read in one request.
+      const peerIds = [...new Set([...noticeRows.map((row) => row.actor_id), ...messageRows.flatMap((row) => [row.sender_id, row.recipient_id])])].filter((id) => id !== userId);
+      const peers = new Map<string, ChatPeer>();
+      if (peerIds.length > 0) {
+        const peersRes = await supabase.from('profiles').select(PEER_FIELDS).in('id', peerIds);
+        if (peersRes.error) console.error('inbox profiles load failed', peersRes.error);
+        for (const peer of (peersRes.data ?? []) as ChatPeer[]) peers.set(peer.id, peer);
+      }
+      const rows = noticeRows.flatMap((row) => {
+        const actor = peers.get(row.actor_id);
+        return actor ? [{ id: row.id, type: row.type, created_at: row.created_at, video: row.video, actor }] : [];
+      });
+      const conversations = groupConversations(
+        messageRows.map((row) => ({ ...row, sender: peers.get(row.sender_id) ?? null, recipient: peers.get(row.recipient_id) ?? null })),
+        userId
+      );
       const [hydratedNotices, hydratedChats] = await Promise.all([
         Promise.all(
           rows.map(async (row) => ({
@@ -79,6 +111,7 @@ export default function InboxView({ userId, followingIds, myAvatarUrl, hasMyStor
         ),
         Promise.all(conversations.map(async (chat) => ({ ...chat, peer: { ...chat.peer, avatar_url: await resolveMediaUrl(chat.peer.avatar_url) } }))),
       ]);
+      if (!noticesRes.error && !messagesRes.error && !clearsRes.error) remembered = { userId, notices: hydratedNotices, chats: hydratedChats };
       if (cancelled) return;
       setNotices(hydratedNotices);
       setChats(hydratedChats);
@@ -105,6 +138,12 @@ export default function InboxView({ userId, followingIds, myAvatarUrl, hasMyStor
     <div className="h-full overflow-y-auto overscroll-none bg-neutral-950 px-4 pb-[calc(var(--nav-h)+24px)] pt-14" data-testid="inbox">
       <h1 className="mb-3 text-lg font-black text-white">Входящие</h1>
       <div className="scrollbar-hide -mx-4 flex gap-3 overflow-x-auto px-4 pb-2 pt-2" data-testid="stories-row">
+        {liveStreams.map((stream) => (
+          <button key={stream.id} onClick={() => onOpenLive(stream)} aria-label={`Эфир @${stream.author.username}`} className="flex w-16 shrink-0 flex-col items-center gap-1.5 active:opacity-70">
+            <StoryAvatar avatarUrl={stream.author.avatar_url} story={false} live />
+            <span className="w-full truncate text-center text-[11px] font-semibold text-white">@{stream.author.username}</span>
+          </button>
+        ))}
         <button onClick={() => (hasMyStory ? onOpenStory(userId) : setStoryHint((shown) => !shown))} aria-label={hasMyStory ? 'Открыть вашу историю' : 'Ваша история: пока нет'} className="flex w-16 shrink-0 flex-col items-center gap-1.5 active:opacity-70">
           <span className="relative h-14 w-14">
             <StoryAvatar avatarUrl={myAvatarUrl} story={hasMyStory} />

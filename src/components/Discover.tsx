@@ -40,7 +40,7 @@ export default function Discover({ videos, onOpenProfile, onLike }: Props) {
   }, [videos]);
 
   return (
-    <div className="h-full bg-neutral-950 overflow-y-auto overscroll-none pt-14 pb-[calc(var(--nav-h)+8px)]">
+    <div className="h-full bg-neutral-950 overflow-y-auto pt-14 pb-16">
       <div className="px-4 pb-3">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-neutral-500" />

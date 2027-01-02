@@ -1,0 +1,1 @@
+ALTER TABLE public.videos ALTER COLUMN photo_urls DROP NOT NULL;

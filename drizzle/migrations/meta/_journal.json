@@ -50,6 +50,13 @@
       "when": 1798923237577,
       "tag": "0006_live_streams_chat_clears",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798923344590,
+      "tag": "0007_photo_urls_nullable",
+      "breakpoints": true
     }
   ]
 }

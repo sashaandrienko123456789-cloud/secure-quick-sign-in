@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, CircleFadingPlus, Link2, MoreHorizontal, Search, X } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { Check, CircleFadingPlus, Link2, MoreHorizontal, Search, Trash2, X } from 'lucide-react';
+import { supabase } from '@/integrations/supabase/client';
 import { resolveMediaUrl } from '@/lib/storage';
 import { SHARED_VIDEO_TEXT, videoLink } from '@/lib/share';
 import type { ChatPeer } from '@/lib/chats';
@@ -15,6 +15,8 @@ type Props = {
   /** Called after every successful share, so the counter grows. */
   onShared: (videoId: string) => void;
   onStoryAdded: () => void;
+  /** Set for the user's own video opened from their profile: asks to delete it. */
+  onDelete?: (() => void) | undefined;
 };
 
 const PEER_FIELDS = 'id, username, display_name, avatar_url';
@@ -23,7 +25,7 @@ async function hydrate(people: ChatPeer[]): Promise<ChatPeer[]> {
   return Promise.all(people.map(async (person) => ({ ...person, avatar_url: await resolveMediaUrl(person.avatar_url) })));
 }
 
-export default function ShareSheet({ video, me, onClose, onLogin, onShared, onStoryAdded }: Props) {
+export default function ShareSheet({ video, me, onClose, onLogin, onShared, onStoryAdded, onDelete }: Props) {
   const [friends, setFriends] = useState<ChatPeer[]>([]);
   const [found, setFound] = useState<ChatPeer[]>([]);
   const [loading, setLoading] = useState(Boolean(me));
@@ -233,6 +235,11 @@ export default function ShareSheet({ video, me, onClose, onLogin, onShared, onSt
                 <MoreHorizontal className="h-5 w-5" /> Ещё
               </button>
             </div>
+            {onDelete && (
+              <button onClick={onDelete} className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-rose-50 py-3 text-sm font-bold text-rose-600">
+                <Trash2 className="h-5 w-5" /> Удалить видео
+              </button>
+            )}
           </div>
         </div>
       </div>

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Eye, Play, Trash2, X } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { supabase } from '@/integrations/supabase/client';
 import { coverUrl, playbackUrl } from '@/lib/cloudinary';
 import { filterCss } from '@/lib/filters';
+import { isPhotoUrl, photoDisplayUrl } from '@/lib/photos';
 import { formatCount, timeAgo } from '@/lib/format';
 import { STORY_SECONDS, type Story } from '@/lib/stories';
 
@@ -81,6 +82,21 @@ export default function StoryViewerModal({ stories, me, canOpenOriginal, onOpenO
     else if (el.paused) el.play().catch(() => {});
   }, [confirmDelete]);
 
+  const storyIsPhoto = Boolean(story && isPhotoUrl(story.video_url));
+
+  // A photo story has no video clock: it stays for the story length and then moves on.
+  useEffect(() => {
+    if (!storyId || !storyIsPhoto || confirmDelete) return;
+    const started = performance.now();
+    const id = window.setInterval(() => {
+      const value = Math.min(1, (performance.now() - started) / (STORY_SECONDS * 1000));
+      setProgress(value);
+      if (value >= 1) finish(storyId);
+    }, 100);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storyId, storyIsPhoto, confirmDelete]);
+
   if (!story) return null;
 
   function go(step: 1 | -1) {
@@ -125,6 +141,9 @@ export default function StoryViewerModal({ stories, me, canOpenOriginal, onOpenO
   return (
     <div className="fixed inset-0 z-[60] flex justify-center bg-black" data-testid="story-viewer" role="dialog" aria-label={`История @${story.author.username}`}>
       <div className="relative h-full w-full max-w-[480px] overflow-hidden">
+        {storyIsPhoto ? (
+          <img key={story.id} src={photoDisplayUrl(story.video_url)} alt="" className="absolute inset-0 h-full w-full object-cover" style={css ? { filter: css } : undefined} />
+        ) : (
         <video
           key={story.id}
           ref={videoRef}
@@ -145,6 +164,7 @@ export default function StoryViewerModal({ stories, me, canOpenOriginal, onOpenO
           className={`absolute inset-0 h-full w-full ${landscape ? 'object-contain' : 'object-cover'}`}
           style={css ? { filter: css } : undefined}
         />
+        )}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-linear-to-b from-black/70 to-transparent" />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-linear-to-t from-black/75 to-transparent" />
 

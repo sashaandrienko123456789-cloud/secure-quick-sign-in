@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ChevronLeft, Trash2, X } from 'lucide-react';
+import { ChevronLeft, X } from 'lucide-react';
 import SwipeFeed from '@/components/SwipeFeed';
 import VideoCard from '@/components/VideoCard';
+import { feedLoad } from '@/lib/swipe';
 import type { Video } from '@/lib/types';
 
 export type ProfileVideo = {
@@ -25,10 +26,13 @@ type Props = {
   onFollow: (authorId: string) => boolean;
   onOpenComments: (video: Video) => void;
   onDelete: (videoId: string) => Promise<void>;
+  /** Opens the share window; for the user's own video it also offers to delete it. */
+  onShare: (video: Video, onDelete?: () => void) => void;
+  onViewed?: ((video: Video) => void) | undefined;
 };
 
 /** Fullscreen player for a profile: swipe up and down through all of its videos. */
-export default function ProfileVideoViewer({ videos, initialIndex, currentUserId, followingIds, onBack, onLike, onSave, onFollow, onOpenComments, onDelete }: Props) {
+export default function ProfileVideoViewer({ videos, initialIndex, currentUserId, followingIds, onBack, onLike, onSave, onFollow, onOpenComments, onDelete, onShare, onViewed }: Props) {
   const [index, setIndex] = useState(initialIndex);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -61,10 +65,11 @@ export default function ProfileVideoViewer({ videos, initialIndex, currentUserId
           items={videos}
           index={safeIndex}
           onIndexChange={setIndex}
-          renderItem={(item, active) => (
+          renderItem={(item, active, offset) => (
             <VideoCard
               video={item}
               active={active}
+              load={feedLoad(offset)}
               liked={item.liked_by_me}
               saved={item.saved_by_me}
               isOwn={item.user_id === currentUserId}
@@ -75,14 +80,8 @@ export default function ProfileVideoViewer({ videos, initialIndex, currentUserId
               onTagClick={() => {}}
               onFollow={onFollow}
               onOpenProfile={onBack}
-              extraAction={
-                item.user_id === currentUserId ? (
-                  <button onClick={() => setConfirmDelete(true)} className="flex flex-col items-center gap-1 text-white active:scale-90" aria-label="Удалить видео">
-                    <Trash2 className="h-7 w-7" />
-                    <span className="text-xs font-medium">Удалить</span>
-                  </button>
-                ) : undefined
-              }
+              onViewed={onViewed}
+              onShare={(shared) => onShare(shared, shared.user_id === currentUserId ? () => setConfirmDelete(true) : undefined)}
             />
           )}
         />
@@ -94,7 +93,7 @@ export default function ProfileVideoViewer({ videos, initialIndex, currentUserId
           {safeIndex + 1}/{videos.length}
         </span>
         {confirmDelete && (
-          <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 p-4 pb-[calc(var(--nav-h)+16px)]">
+          <div className="absolute inset-0 z-30 flex items-end bg-black/60 p-4 sm:items-center sm:justify-center">
             <div className="w-full rounded-3xl bg-white p-5 sm:max-w-sm">
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="text-lg font-black text-neutral-950">Удалить видео?</h2>

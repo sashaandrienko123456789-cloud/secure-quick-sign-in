@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { formatCount, formatVisitTime } from "@/lib/format";
-import { groupConversations, type ChatPeer } from "@/lib/chats";
+import { groupConversations, withoutDeletedChats, type ChatPeer } from "@/lib/chats";
 import { sharedVideoId, videoLink } from "@/lib/share";
 import { createViewCounter } from "@/lib/views";
 
@@ -63,5 +63,23 @@ describe("sharing a video", () => {
       "me"
     );
     expect(chats[0]).toMatchObject({ lastIsVideo: true, fromMe: true });
+  });
+});
+
+describe("deleting a chat", () => {
+  const rows = [
+    { id: "1", sender_id: "me", recipient_id: "kate", created_at: "2026-01-01T10:00:00Z" },
+    { id: "2", sender_id: "kate", recipient_id: "me", created_at: "2026-01-01T11:00:00Z" },
+    { id: "3", sender_id: "oleg", recipient_id: "me", created_at: "2026-01-01T09:00:00Z" },
+    { id: "4", sender_id: "kate", recipient_id: "me", created_at: "2026-01-01T13:00:00Z" },
+  ];
+
+  it("hides the deleted chat's earlier messages and leaves other chats alone", () => {
+    const left = withoutDeletedChats(rows, "me", new Map([["kate", "2026-01-01T12:00:00Z"]]));
+    expect(left.map((row) => row.id)).toEqual(["3", "4"]);
+  });
+
+  it("keeps every message when no chat was deleted", () => {
+    expect(withoutDeletedChats(rows, "me", new Map())).toHaveLength(4);
   });
 });

@@ -1,17 +1,24 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, Heart, Music2, Play, Plus } from 'lucide-react';
 import { NeonAvatarButton, NeonBookmarkIcon, NeonCommentIcon, NeonHeartIcon, NeonShareIcon } from '@/components/NeonButtons';
 import { formatCount } from '@/lib/format';
 import { coverUrl, playbackUrl } from '@/lib/cloudinary';
 import { filterCss } from '@/lib/filters';
-import { justUnlocked, playMusicWith, registerActiveVideo, setMuted, unlockSound, useMuted } from '@/lib/sound';
-import { soundSrc, soundVolume } from '@/lib/tracks';
+import PhotoMontage from '@/components/PhotoMontage';
+import VideoProgress from '@/components/VideoProgress';
+import { isPhotoUrl, photoDisplayUrl } from '@/lib/photos';
+import { justUnlocked, pauseFeedVideo, playMusicAlone, playMusicWith, registerActiveVideo, startFeedVideo, unlockSound, useMuted } from '@/lib/sound';
+import { videoStretch, type FeedLoad } from '@/lib/swipe';
+import { soundSegment, soundSrc, soundVolume } from '@/lib/tracks';
 import { createTapHandler } from '@/lib/taps';
 import type { Video } from '@/lib/types';
+import { createViewCounter } from '@/lib/views';
 
 type Props = {
   video: Video;
   active: boolean;
+  /** How much of the video to load: all of it, its first data, or only the cover picture. */
+  load?: FeedLoad | undefined;
   liked: boolean;
   saved: boolean;
   isOwn: boolean;
@@ -27,6 +34,8 @@ type Props = {
   hasStory?: boolean | undefined;
   onOpenStory?: ((authorId: string) => void) | undefined;
   onShare?: ((video: Video) => void) | undefined;
+  /** Called once per showing, after the video has really played for a moment. */
+  onViewed?: ((video: Video) => void) | undefined;
   extraAction?: ReactNode | undefined;
 };
 
@@ -35,6 +44,7 @@ type FollowAnim = 'idle' | 'done' | 'fading';
 export default function VideoCard({
   video,
   active,
+  load = 'auto',
   liked,
   saved,
   isOwn,
@@ -48,37 +58,76 @@ export default function VideoCard({
   hasStory = false,
   onOpenStory,
   onShare,
+  onViewed,
   extraAction,
 }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  // The picture's own size and the size of its frame decide how far it is stretched towards the edges.
+  const frameRef = useRef<HTMLDivElement>(null);
+  const [mediaSize, setMediaSize] = useState<{ width: number; height: number } | null>(null);
+  const [frameSize, setFrameSize] = useState<{ width: number; height: number } | null>(null);
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    const measure = () => setFrameSize({ width: frame.clientWidth, height: frame.clientHeight });
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, []);
+  const zoom = mediaSize && frameSize ? videoStretch(mediaSize.width, mediaSize.height, frameSize.width, frameSize.height) : 1;
   const muted = useMuted();
   const [userPaused, setUserPaused] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [landscape, setLandscape] = useState(false);
+  const [buffering, setBuffering] = useState(false);
+  const [recoveryAvailable, setRecoveryAvailable] = useState(false);
   const [burst, setBurst] = useState(0);
   const [followAnim, setFollowAnim] = useState<FollowAnim>('idle');
-  const wasActive = useRef(false);
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const userPausedRef = useRef(false);
   userPausedRef.current = userPaused;
   // A video with a chosen track plays silently: the track replaces its own sound.
   const hasMusic = Boolean(video.audio_url);
+  // A photo post shows its photos (animated when it was published with auto-edit) instead of a video.
+  const photoList = video.photo_urls && video.photo_urls.length > 0 ? video.photo_urls : isPhotoUrl(video.video_url) ? [video.video_url] : null;
+  const photoKey = photoList ? photoList.join('|') : '';
+  const photos = useMemo(() => (photoKey ? photoKey.split('|').map(photoDisplayUrl) : null), [photoKey]);
+  const isPhoto = photos !== null;
+  const photoRef = useRef(isPhoto);
+  photoRef.current = isPhoto;
+  const photoMusic = useRef<ReturnType<typeof playMusicAlone> | null>(null);
+  const stallTimer = useRef<number | null>(null);
+  const showVideo = !isPhoto && load !== 'none';
 
   // Latest values for the tap handler, which is created once.
-  const latest = useRef({ liked, video, onLike });
-  latest.current = { liked, video, onLike };
+  const latest = useRef({ liked, video, onLike, onViewed });
+  latest.current = { liked, video, onLike, onViewed };
 
   const taps = useMemo(
     () =>
       createTapHandler({
         onSingle: () => {
+          if (photoRef.current) {
+            // A photo post pauses and resumes its animation and its track.
+            const next = !userPausedRef.current;
+            userPausedRef.current = next;
+            setUserPaused(next);
+            if (next) photoMusic.current?.pause();
+            else photoMusic.current?.start();
+            return;
+          }
           const el = videoRef.current;
           if (!el) return;
           if (el.paused) {
-            void el.play().catch(() => {});
+            userPausedRef.current = false;
             setUserPaused(false);
+            void startFeedVideo(el, Boolean(latest.current.video.audio_url), () => activeRef.current && !userPausedRef.current);
           } else {
-            el.pause();
+            userPausedRef.current = true;
             setUserPaused(true);
+            el.pause();
           }
         },
         onDouble: () => {
@@ -93,51 +142,120 @@ export default function VideoCard({
 
   useEffect(() => () => taps.cancel(), [taps]);
 
-  useEffect(() => {
+  // One start per activation. A buffering event never resets sound or restarts playback.
+  useLayoutEffect(() => {
     const el = videoRef.current;
     if (!el) return;
     if (!active) {
-      wasActive.current = false;
-      el.pause();
-      el.muted = true;
+      taps.cancel();
+      pauseFeedVideo(el);
       return;
     }
-    const fresh = !wasActive.current;
-    if (fresh) {
-      wasActive.current = true;
-      userPausedRef.current = false;
-      setUserPaused(false);
-      try {
-        el.currentTime = 0;
-      } catch {
-        // not seekable yet
-      }
-      // Every new slide tries to start with sound, even if the previous one was refused.
-      setMuted(false);
-    }
-    el.muted = hasMusic || (!fresh && muted);
-    if (!fresh && userPausedRef.current) return;
-    el.play().catch((error: unknown) => {
-      // The browser refused to start with sound: play silently until the next touch.
-      if (el.muted || !(error instanceof DOMException) || error.name !== 'NotAllowedError') return;
-      el.muted = true;
-      setMuted(true);
-      el.play().catch(() => {});
-    });
-  }, [active, muted, hasMusic]);
+    userPausedRef.current = false;
+    setUserPaused(false);
+    setRecoveryAvailable(false);
+    setBuffering(el.readyState < 3);
+    try { el.currentTime = 0; } catch { /* not seekable yet */ }
+    const mayPlay = () => activeRef.current && !userPausedRef.current && !document.hidden;
+    void startFeedVideo(el, hasMusic, mayPlay);
+    const onVisibility = () => {
+      if (document.hidden) pauseFeedVideo(el);
+      else if (mayPlay()) void startFeedVideo(el, hasMusic, mayPlay);
+    };
+    const clearStallTimer = () => {
+      if (stallTimer.current !== null) window.clearTimeout(stallTimer.current);
+      stallTimer.current = null;
+    };
+    const onStalled = () => {
+      setBuffering(true);
+      clearStallTimer();
+      stallTimer.current = window.setTimeout(() => {
+        stallTimer.current = null;
+        if (mayPlay()) setRecoveryAvailable(true);
+      }, 8_000);
+    };
+    const onPlaying = () => {
+      clearStallTimer();
+      setRecoveryAvailable(false);
+      setBuffering(false);
+      setLoaded(true);
+    };
+    const onError = () => {
+      clearStallTimer();
+      setBuffering(true);
+      setRecoveryAvailable(true);
+    };
+    el.addEventListener('stalled', onStalled);
+    el.addEventListener('playing', onPlaying);
+    el.addEventListener('error', onError);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearStallTimer();
+      el.removeEventListener('stalled', onStalled);
+      el.removeEventListener('playing', onPlaying);
+      el.removeEventListener('error', onError);
+      document.removeEventListener('visibilitychange', onVisibility);
+      pauseFeedVideo(el);
+    };
+  }, [active, hasMusic, showVideo, taps]);
+
+  // A video that leaves the feed gives its connection and memory back.
+  useEffect(() => {
+    if (!showVideo) return;
+    const el = videoRef.current;
+    return () => {
+      if (!el) return;
+      pauseFeedVideo(el);
+      // Only a video that really left the page is released: a re-run of this effect keeps its link.
+      window.setTimeout(() => {
+        if (el.isConnected) return;
+        el.removeAttribute('src');
+        el.load();
+      }, 0);
+    };
+  }, [showVideo]);
 
   // The first touch anywhere gives the video on screen its sound back.
   useEffect(() => {
     const el = videoRef.current;
     if (!active || !el) return;
     return registerActiveVideo({ el, hasMusic, mayPlay: () => !userPausedRef.current });
-  }, [active, hasMusic]);
+  }, [active, hasMusic, showVideo]);
 
   useEffect(() => {
     const el = videoRef.current;
     if (!active || !el || !video.audio_url) return;
-    return playMusicWith(el, soundSrc(video.audio_url), soundVolume(video.audio_url));
-  }, [active, video.audio_url]);
+    return playMusicWith(el, soundSrc(video.audio_url), soundVolume(video.audio_url), soundSegment(video.audio_url));
+  }, [active, video.audio_url, showVideo]);
+
+  // Photo post: the track plays by itself while the post is on screen.
+  useEffect(() => {
+    if (!isPhoto || !active) return;
+    userPausedRef.current = false;
+    setUserPaused(false);
+    if (!video.audio_url) return;
+    const player = playMusicAlone(soundSrc(video.audio_url), soundVolume(video.audio_url), () => !userPausedRef.current, soundSegment(video.audio_url));
+    photoMusic.current = player;
+    return () => {
+      player.dispose();
+      photoMusic.current = null;
+    };
+  }, [isPhoto, active, video.audio_url]);
+
+  // One view per showing: only the time the video (or photo post) really plays on screen counts.
+  useEffect(() => {
+    if (!active) return;
+    const counter = createViewCounter(() => latest.current.onViewed?.(latest.current.video));
+    const STEP_MS = 250;
+    const timer = window.setInterval(() => {
+      const el = videoRef.current;
+      const playing = photoRef.current
+        ? !userPausedRef.current
+        : Boolean(el && !el.paused && !el.ended && el.readyState >= 3);
+      counter.tick(playing && !document.hidden, STEP_MS);
+    }, STEP_MS);
+    return () => window.clearInterval(timer);
+  }, [active, video.id]);
 
   useEffect(() => {
     if (burst === 0) return;
@@ -161,6 +279,20 @@ export default function VideoCard({
     taps.tap();
   }
 
+  function retryVideo() {
+    const el = videoRef.current;
+    if (!el || !active) return;
+    setRecoveryAvailable(false);
+    setBuffering(true);
+    try {
+      el.currentTime = 0;
+    } catch {
+      // The media may not be seekable yet.
+    }
+    el.load();
+    void startFeedVideo(el, hasMusic, () => activeRef.current && !userPausedRef.current);
+  }
+
   function handleFollow() {
     if (followAnim !== 'idle') return;
     if (onFollow(video.user_id)) setFollowAnim('done');
@@ -170,37 +302,59 @@ export default function VideoCard({
   const parts = (video.description ?? '').split(/(#[^\s#]+)/g);
   const poster = video.thumb_url ?? coverUrl(video.video_url) ?? undefined;
   const css = filterCss(video.video_url);
+  const mediaStyle = { ...(css ? { filter: css } : {}), ...(zoom > 1 ? { transform: `scaleX(${zoom})` } : {}) };
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-black" data-testid="video-card" data-active={active}>
-      {!loaded && !poster && (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <div className="h-10 w-10 animate-spin rounded-full border-4 border-white/20 border-t-white/80" />
+      {photos ? (
+        <div className="absolute inset-0" style={css ? { filter: css } : undefined}>
+          <PhotoMontage photos={photos} playing={active && !userPaused} animated={Boolean(video.auto_edit)} />
+        </div>
+      ) : (
+        <div ref={frameRef} data-stretch={zoom.toFixed(3)} data-testid="video-frame" className="absolute inset-x-0 top-0 bottom-(--nav-h) overflow-hidden">
+          {/* The full frame stays above navigation; unused space uses its blurred cover. */}
+          {poster && (
+            <img src={poster} alt="" aria-hidden="true" data-testid="video-backdrop" className="absolute inset-0 h-full w-full scale-125 object-cover opacity-60 blur-2xl" style={css ? { filter: css } : undefined} />
+          )}
+          {showVideo ? (
+            <video
+              ref={videoRef}
+              src={playbackUrl(video.video_url)}
+              poster={poster}
+              playsInline
+              autoPlay={active}
+              webkit-playsinline="true"
+              disablePictureInPicture
+              loop
+              preload={load === 'auto' ? 'auto' : 'metadata'}
+              onLoadedMetadata={(event) => setMediaSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })}
+              onLoadedData={() => setLoaded(true)}
+              onCanPlay={() => setBuffering(false)}
+              onWaiting={() => setBuffering(true)}
+              onPlaying={() => { setLoaded(true); setBuffering(false); }}
+              className="absolute inset-0 h-full w-full object-contain"
+              style={mediaStyle}
+            />
+          ) : (
+            poster && <img src={poster} alt="" onLoad={(event) => setMediaSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} className="absolute inset-0 h-full w-full object-contain" style={mediaStyle} />
+          )}
         </div>
       )}
-      <video
-        ref={videoRef}
-        src={playbackUrl(video.video_url)}
-        poster={poster}
-        playsInline
-        autoPlay
-        loop
-        muted={!active || muted || hasMusic}
-        preload="auto"
-        onLoadedData={(event) => {
-          setLoaded(true);
-          setLandscape(event.currentTarget.videoWidth > event.currentTarget.videoHeight);
-        }}
-        onLoadedMetadata={(event) => setLandscape(event.currentTarget.videoWidth > event.currentTarget.videoHeight)}
-        onResize={(event) => setLandscape(event.currentTarget.videoWidth > event.currentTarget.videoHeight)}
-        className={`absolute inset-0 h-full w-full ${landscape ? 'object-contain' : 'object-cover'}`}
-        style={css ? { filter: css } : undefined}
-      />
 
       <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-linear-to-b from-black/50 to-transparent" />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-48 bg-linear-to-t from-black/70 via-black/30 to-transparent" />
 
       <div className="absolute inset-0" data-testid="video-tap-area" onClick={handleTap} />
+
+      {active && showVideo && recoveryAvailable && (
+        <button
+          type="button"
+          onClick={retryVideo}
+          className="absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/20 bg-black/75 px-5 py-3 text-sm font-bold text-white backdrop-blur-md"
+        >
+          Видео зависло — повторить
+        </button>
+      )}
 
       {active && userPaused && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center" data-testid="pause-icon">
@@ -208,13 +362,15 @@ export default function VideoCard({
         </div>
       )}
 
+      {active && showVideo && <VideoProgress videoRef={videoRef} loading={(buffering || !loaded) && !userPaused} />}
+
       {burst > 0 && (
         <div key={burst} className="pointer-events-none absolute inset-0 flex items-center justify-center" data-testid="like-burst">
           <Heart className="h-32 w-32 animate-[likeBurst_0.8s_ease-out_forwards] fill-rose-500 text-rose-500 drop-shadow-2xl" />
         </div>
       )}
 
-      <div className="pointer-events-none absolute bottom-[calc(var(--nav-h)+20px)] left-4 right-20 text-white">
+      <div className="pointer-events-none absolute bottom-[calc(var(--nav-h)+52px)] left-4 right-20 text-white">
         <p className="mb-1 text-[15px] font-semibold">@{video.profiles.username}</p>
         <p className="mb-2 text-sm leading-snug">
           {parts.map((part, i) =>
@@ -233,7 +389,7 @@ export default function VideoCard({
         </div>
       </div>
 
-      <div className="absolute bottom-[calc(var(--nav-h)+20px)] right-1.5 flex flex-col items-center gap-4 text-white">
+      <div className="absolute bottom-[calc(var(--nav-h)+52px)] right-1.5 flex flex-col items-center gap-4 text-white">
         <div className="relative mb-2 h-12 w-12">
           <NeonAvatarButton avatarUrl={video.profiles.avatar_url} story={hasStory} label={hasStory ? `История @${video.profiles.username}` : `Профиль @${video.profiles.username}`} onClick={() => (hasStory && onOpenStory ? onOpenStory(video.user_id) : onOpenProfile(video.user_id))} />
           {showFollowBadge && (

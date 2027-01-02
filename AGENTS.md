@@ -31,9 +31,12 @@ use the editor.
 
 ## Project rules
 
-- The app is one client-only screen-state SPA (`src/App.tsx`) mounted at `/` inside `ClientOnly`; screens are tabs and overlays, not routes (the one extra route is `/reset-password`, the target of the reset email). Why: imported as-is, and everything depends on the browser session.
+- The app is one client-only screen-state SPA (`src/App.tsx`) mounted at `/` inside `ClientOnly`; screens are tabs and overlays, not routes (the one extra route is `/reset-password`, the target of the reset email). Why: ported as-is from the Bolt source, and everything depends on the browser session.
 - Data is read and written from the browser through the Lovable Cloud client under RLS; the only server function is @username sign-in (`src/lib/auth.functions.ts`), which resolves the email server-side so emails never reach the browser. Why: same as the source app.
-- Uploaded videos go to Cloudinary (`src/lib/cloudinary.ts`); Cloud storage holds only avatars and banners. Why: owner's choice for smooth playback.
+- Uploaded videos go to Cloudinary (config and link helpers in `src/lib/cloudinary.ts`); Cloud storage holds only avatars and banners. Why: owner's choice for smooth playback.
 - Every feed uses `SwipeFeed` + `VideoCard`, with sound state in `src/lib/sound.ts` and tap rules in `src/lib/taps.ts`. Why: one player behaviour everywhere.
-- The feed code is the owner's "screenshot-match" version, taken whole; change its swipe or playback only on request. Why: the owner replaced the reworked feed with it because it swipes well on their iPhone.
 - Styling keeps the source's raw Tailwind colour utilities instead of semantic tokens. Why: preserves the imported design.
+- The feed reads all videos page by page (`src/lib/feed.ts`), never with a fixed row cap; later pages append after the videos already shown. Why: owner asked for a feed without a video limit.
+- Sign-in screen texts live in `src/lib/i18n.ts` (five languages, choice saved in the browser) and legal documents in `src/lib/legal.ts` as plain blocks, never raw HTML. Why: owner supplied them in index.html; the rest of the app is still Russian-only.
+- Live streams: video goes through VDO.Ninja iframes (links built in `src/lib/live.ts`; the broadcaster's link never changes during a stream — camera and microphone are switched by messages to the loaded iframe, which takes no pointer events); the database keeps only stream state. "Active" is decided by the server clock (`active_live_streams`, `ping_live_stream`), likes are written only through `increment_stream_likes` in batches, instant hearts and the viewer count use one shared realtime room per stream. Why: no media server of our own, and phone clocks and per-tap writes must not matter.
+- The whole app code is the owner's "live-story-circle" archive, taken as-is as the main version; change its feed, camera or live behaviour only on request. Why: the owner chose this archive as the main version and asked for nothing to be added.

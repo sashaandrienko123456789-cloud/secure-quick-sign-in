@@ -1,11 +1,13 @@
+import { appendNew, mergeFeedOrder, readAllPages } from '@/lib/feed';
+import { mergeSavedProfile } from '@/lib/profile';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Search, Users } from 'lucide-react';
 import { NeonCreateButton, NeonFlashLogo, NeonFriendsIcon, NeonHomeIcon, NeonInboxIcon, NeonProfileIcon } from '@/components/NeonButtons';
 import ShareSheet from '@/components/ShareSheet';
-import { supabase } from '@/lib/supabase';
-import { ensureProfile } from '@/lib/identity';
+import { supabase } from '@/integrations/supabase/client';
 import { shouldForgetSession } from '@/lib/remember';
+import { ensureProfile } from '@/lib/identity';
 import { MEDIA_BUCKET, resolveMediaUrl, uploadMedia, validateImageFile } from '@/lib/storage';
 import type { Profile, ProfileVisitor, Video } from '@/lib/types';
 import VideoCard from '@/components/VideoCard';
@@ -19,6 +21,8 @@ import ProfileVideoViewer from '@/components/ProfileVideoViewer';
 import SplashScreen from '@/components/SplashScreen';
 import Discover from '@/components/Discover';
 import SwipeFeed from '@/components/SwipeFeed';
+import { feedLoad } from '@/lib/swipe';
+import { forgetMediaLinks } from '@/lib/storage';
 import InboxView from '@/components/InboxView';
 import UploadModal from '@/components/UploadModal';
 import FollowListModal from '@/components/FollowListModal';
@@ -27,6 +31,9 @@ import PullToRefresh from '@/components/PullToRefresh';
 import StoryViewerModal from '@/components/StoryViewerModal';
 import { followedStoryAuthors, groupStories, loadActiveStories, type Story } from '@/lib/stories';
 import type { ChatPeer } from '@/lib/chats';
+import LiveStreamView from '@/components/LiveStreamView';
+import LiveFeedCard from '@/components/LiveFeedCard';
+import { LIVE_REFRESH_MS, followedLiveStreams, isLiveItem, loadActiveLiveStreams, mixLiveIntoFeed, type LiveStream } from '@/lib/live';
 
 type Tab = 'home' | 'friends' | 'discover' | 'inbox' | 'profile';
 type EditValues = { display_name: string; username: string; bio: string };
@@ -40,6 +47,8 @@ type RawVideoRow = {
   description: string | null;
   music_name: string | null;
   audio_url: string | null;
+  photo_urls: string[] | null;
+  auto_edit: boolean | null;
   views_count: number | null;
   shares_count: number | null;
   created_at: string;
@@ -66,6 +75,7 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [videos, setVideos] = useState<Video[]>([]);
+  const [feedGeneration, setFeedGeneration] = useState(0);
   const [profileStats, setProfileStats] = useState<ProfileStats>({ followers: 0, following: 0 });
   const [profileVisitors, setProfileVisitors] = useState<ProfileVisitor[]>([]);
   const [loading, setLoading] = useState(true);
@@ -74,8 +84,12 @@ export default function App() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [commentsFor, setCommentsFor] = useState<Video | null>(null);
   const [shareFor, setShareFor] = useState<Video | null>(null);
+  // Set while the share window is open for the user's own video in their profile.
+  const [shareDelete, setShareDelete] = useState<(() => void) | null>(null);
   const [stories, setStories] = useState<Story[]>([]);
   const [storyFor, setStoryFor] = useState<string | null>(null);
+  const [liveStreams, setLiveStreams] = useState<LiveStream[]>([]);
+  const [liveView, setLiveView] = useState<{ stream: LiveStream; role: 'host' | 'viewer' } | null>(null);
   const [profileViewId, setProfileViewId] = useState<string | null>(null);
   const [profileVisitorsOpen, setProfileVisitorsOpen] = useState(false);
   const [profileEditOpen, setProfileEditOpen] = useState(false);
@@ -113,7 +127,8 @@ export default function App() {
         setAuthLoading(false);
       }
     });
-    const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') forgetMediaLinks();
       setSession(nextSession);
       setAuthLoading(false);
       if (nextSession) setAuthOpen(false);
@@ -125,87 +140,120 @@ export default function App() {
   }, []);
 
   // `silent` keeps the current list on screen while the new one loads (pull to refresh).
+  // The feed has no cap: the first page shows at once and the rest of the videos keep arriving.
+  const loadToken = useRef(0);
   const loadVideos = useCallback(async (userId?: string, silent = false) => {
+    const token = ++loadToken.current;
+    const current = () => loadToken.current === token;
     if (!silent) setLoading(true);
-    const videosRes = await supabase
-      .from('videos')
-      .select(
-        `id, user_id, video_url, thumb_url, description, music_name, audio_url, views_count, shares_count, created_at,
-         profiles!videos_user_id_fkey(id, username, display_name, avatar_url, banner_url),
-         video_likes(count),
-         comments(count)`
-      )
-      .order('created_at', { ascending: false })
-      .limit(50);
-
-    if (videosRes.error) {
-      if (!silent) setError('Не удалось загрузить видео');
-      setLoading(false);
-      return;
-    }
-    setError(null);
 
     const myLikes = new Set<string>();
     const myFollows = new Set<string>();
     const myViewed = new Set<string>();
     const mySaves = new Set<string>();
-    if (userId) {
-      const [likesRes, followsRes, viewsRes, savesRes] = await Promise.all([
-        supabase.from('video_likes').select('video_id').eq('user_id', userId),
-        supabase.from('follows').select('following_id').eq('follower_id', userId),
-        supabase.from('video_views').select('video_id').eq('user_id', userId),
-        supabase.from('video_saves').select('video_id').eq('user_id', userId),
-      ]);
-      (savesRes.data ?? []).forEach((row: { video_id: string }) => mySaves.add(row.video_id));
-      (likesRes.data ?? []).forEach((row: { video_id: string }) => myLikes.add(row.video_id));
-      (followsRes.data ?? []).forEach((row: { following_id: string }) => myFollows.add(row.following_id));
-      (viewsRes.data ?? []).forEach((row: { video_id: string }) => myViewed.add(row.video_id));
-    }
-    setViewedVideoIds(myViewed);
-    setFollowingIds(myFollows);
+    const personal = userId
+      ? Promise.all([
+          supabase.from('video_likes').select('video_id').eq('user_id', userId),
+          supabase.from('follows').select('following_id').eq('follower_id', userId),
+          supabase.from('video_views').select('video_id').eq('user_id', userId),
+          supabase.from('video_saves').select('video_id').eq('user_id', userId),
+        ]).then(([likesRes, followsRes, viewsRes, savesRes]) => {
+          (savesRes.data ?? []).forEach((row: { video_id: string }) => mySaves.add(row.video_id));
+          (likesRes.data ?? []).forEach((row: { video_id: string }) => myLikes.add(row.video_id));
+          (followsRes.data ?? []).forEach((row: { following_id: string }) => myFollows.add(row.following_id));
+          (viewsRes.data ?? []).forEach((row: { video_id: string }) => myViewed.add(row.video_id));
+        })
+      : Promise.resolve();
 
-    const rows = (videosRes.data ?? []) as unknown as RawVideoRow[];
-    const mapped = await Promise.all(
-      rows.map(async (row): Promise<Video> => {
-        const rawProfile = (row.profiles ?? {}) as Partial<Video['profiles']>;
-        const rawVideoUrl = row.video_url as string;
-        const rawThumbUrl = (row.thumb_url as string | null) ?? null;
-        const [videoUrl, thumbUrl, avatarUrl, bannerUrl] = await Promise.all([
-          resolveMediaUrl(rawVideoUrl),
-          resolveMediaUrl(rawThumbUrl),
-          resolveMediaUrl(rawProfile.avatar_url ?? null),
-          resolveMediaUrl(rawProfile.banner_url ?? null),
-        ]);
-        const likes = row.video_likes as Array<{ count: number }> | null;
-        const comments = row.comments as Array<{ count: number }> | null;
-        return {
-          id: row.id as string,
-          user_id: row.user_id as string,
-          video_url: videoUrl ?? (rawVideoUrl.startsWith('http') ? rawVideoUrl : ''),
-          thumb_url: thumbUrl,
-          description: (row.description as string | null) ?? '',
-          music_name: (row.music_name as string | null) ?? 'Оригинальный звук',
-          audio_url: row.audio_url ?? null,
-          views_count: (row.views_count as number) ?? 0,
-          shares_count: row.shares_count ?? 0,
-          created_at: row.created_at as string,
-          profiles: {
-            id: rawProfile.id ?? '',
-            username: rawProfile.username ?? 'user',
-            display_name: rawProfile.display_name ?? 'Пользователь',
-            avatar_url: avatarUrl,
-            banner_url: bannerUrl,
-          },
-          likes_count: likes?.[0]?.count ?? 0,
-          comments_count: comments?.[0]?.count ?? 0,
-          liked_by_me: myLikes.has(row.id as string),
-          saved_by_me: mySaves.has(row.id as string),
-          followed_by_me: myFollows.has(row.user_id as string),
-        };
-      })
-    );
-    setVideos(mapped);
-    setLoading(false);
+    const fetchPage = async (from: number, to: number): Promise<RawVideoRow[]> => {
+      const pageRes = await supabase
+        .from('videos')
+        .select(
+          `id, user_id, video_url, thumb_url, description, music_name, audio_url, photo_urls, auto_edit, views_count, shares_count, created_at,
+           profiles!videos_user_id_fkey(id, username, display_name, avatar_url, banner_url),
+           video_likes(count),
+           comments(count)`
+        )
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to);
+      if (pageRes.error) throw pageRes.error;
+      return (pageRes.data ?? []) as unknown as RawVideoRow[];
+    };
+
+    const mapRow = async (row: RawVideoRow): Promise<Video> => {
+      const rawProfile = (row.profiles ?? {}) as Partial<Video['profiles']>;
+      const rawVideoUrl = row.video_url as string;
+      const rawThumbUrl = (row.thumb_url as string | null) ?? null;
+      const [videoUrl, thumbUrl, avatarUrl, bannerUrl] = await Promise.all([
+        resolveMediaUrl(rawVideoUrl),
+        resolveMediaUrl(rawThumbUrl),
+        resolveMediaUrl(rawProfile.avatar_url ?? null),
+        resolveMediaUrl(rawProfile.banner_url ?? null),
+      ]);
+      const likes = row.video_likes as Array<{ count: number }> | null;
+      const comments = row.comments as Array<{ count: number }> | null;
+      return {
+        id: row.id as string,
+        user_id: row.user_id as string,
+        video_url: videoUrl ?? (rawVideoUrl.startsWith('http') ? rawVideoUrl : ''),
+        thumb_url: thumbUrl,
+        description: (row.description as string | null) ?? '',
+        music_name: (row.music_name as string | null) ?? 'Оригинальный звук',
+        audio_url: row.audio_url ?? null,
+        photo_urls: row.photo_urls ?? null,
+        auto_edit: row.auto_edit ?? false,
+        views_count: (row.views_count as number) ?? 0,
+        shares_count: row.shares_count ?? 0,
+        created_at: row.created_at as string,
+        profiles: {
+          id: rawProfile.id ?? '',
+          username: rawProfile.username ?? 'user',
+          display_name: rawProfile.display_name ?? 'Пользователь',
+          avatar_url: avatarUrl,
+          banner_url: bannerUrl,
+        },
+        likes_count: likes?.[0]?.count ?? 0,
+        comments_count: comments?.[0]?.count ?? 0,
+        liked_by_me: myLikes.has(row.id as string),
+        saved_by_me: mySaves.has(row.id as string),
+        followed_by_me: myFollows.has(row.user_id as string),
+      };
+    };
+
+    // A fresh list starts a new feed order; pages that follow only add to its end.
+    const showFresh = (list: Video[]) => {
+      setError(null);
+      setViewedVideoIds(myViewed);
+      setFollowingIds(myFollows);
+      setFeedGeneration((value) => value + 1);
+      setVideos(list);
+      setLoading(false);
+    };
+
+    let gotFirst = false;
+    let collected: Video[] = [];
+    try {
+      await readAllPages(fetchPage, async (rows, first) => {
+        if (first) await personal;
+        const mapped = await Promise.all(rows.map(mapRow));
+        if (!current()) return;
+        gotFirst = true;
+        if (silent) collected = appendNew(collected, mapped);
+        else if (first) showFresh(mapped);
+        else setVideos((list) => appendNew(list, mapped));
+      }, current);
+    } catch (cause) {
+      if (!current()) return;
+      if (!gotFirst) {
+        if (!silent) setError('Не удалось загрузить видео');
+        setLoading(false);
+        return;
+      }
+      // What has been loaded stays on screen; the rest comes with the next refresh.
+      console.error('feed page failed', cause);
+    }
+    if (silent && gotFirst && current()) showFresh(collected);
   }, []);
 
   const loadStories = useCallback(async () => {
@@ -221,6 +269,25 @@ export default function App() {
   const storyGroups = useMemo(() => groupStories(stories), [stories]);
   const storyAuthors = useMemo(() => followedStoryAuthors(storyGroups, myId, followingIds), [storyGroups, myId, followingIds]);
   const openStory = useCallback((userId: string) => setStoryFor(userId), []);
+
+  // Streams that are on right now are read again every few seconds while the app is open.
+  const loadLive = useCallback(async () => {
+    setLiveStreams(await loadActiveLiveStreams());
+  }, []);
+  useEffect(() => {
+    if (authLoading) return;
+    void loadLive();
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadLive();
+    }, LIVE_REFRESH_MS);
+    return () => window.clearInterval(id);
+  }, [authLoading, loadLive]);
+  const friendLive = useMemo(() => followedLiveStreams(liveStreams, myId, followingIds), [liveStreams, myId, followingIds]);
+  const openLive = useCallback((stream: LiveStream) => setLiveView({ stream, role: 'viewer' }), []);
+  const closeLive = useCallback(() => {
+    setLiveView(null);
+    void loadLive();
+  }, [loadLive]);
   const closeStory = useCallback(() => setStoryFor(null), []);
 
   const loadProfileVisitors = useCallback(async (profileId: string) => {
@@ -338,19 +405,40 @@ export default function App() {
     setActiveIndex(0);
   }, [tab]);
 
-  // The feed order is frozen while it is on screen, so watching a video never reshuffles it.
+  // The feed order is frozen while it is on screen, so watching a video never reshuffles it;
+  // videos that arrive later are added after the ones already shown.
   const [feedOrder, setFeedOrder] = useState<string[]>([]);
+  const feedScope = useRef('');
   const videoIdsKey = videos.map((video) => video.id).join(',');
   useEffect(() => {
-    setFeedOrder(recommendedVideos.map((video) => video.id));
+    const scope = `${tab}:${feedGeneration}`;
+    const sameFeed = feedScope.current === scope;
+    feedScope.current = scope;
+    const ranked = recommendedVideos.map((video) => video.id);
+    setFeedOrder((shown) => (sameFeed ? mergeFeedOrder(shown, ranked) : ranked));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [videoIdsKey, tab]);
+  }, [videoIdsKey, tab, feedGeneration]);
   const homeVideos = useMemo(() => {
     const byId = new Map(videos.map((video) => [video.id, video]));
     return feedOrder.map((id) => byId.get(id)).filter((video): video is Video => Boolean(video));
   }, [feedOrder, videos]);
-  const feedVideos = tab === 'friends' ? friendVideos : homeVideos;
+  // The main feed also carries every running stream, the most liked first; the user's own stream is not shown to them.
+  const feedLive = useMemo(() => liveStreams.filter((stream) => stream.user_id !== myId), [liveStreams, myId]);
+  const feedVideos = useMemo(() => (tab === 'friends' ? friendVideos : mixLiveIntoFeed(homeVideos, feedLive)), [tab, friendVideos, homeVideos, feedLive]);
   const feedIndex = Math.max(0, Math.min(activeIndex, feedVideos.length - 1));
+  // A stream that starts or ends moves the cards around it: the card on screen stays the same.
+  const shownItemId = useRef<string | null>(null);
+  const liveIdsKey = feedLive.map((stream) => stream.id).join(',');
+  useEffect(() => {
+    const id = shownItemId.current;
+    if (!id) return;
+    const index = feedVideos.findIndex((item) => item.id === id);
+    if (index >= 0) setActiveIndex(index);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveIdsKey]);
+  useEffect(() => {
+    shownItemId.current = feedVideos[feedIndex]?.id ?? null;
+  }, [feedVideos, feedIndex]);
 
   const markVideoViewed = useCallback((video: Video | undefined) => {
     if (!video || viewedVideoIds.has(video.id)) return;
@@ -364,8 +452,17 @@ export default function App() {
 
   useEffect(() => {
     if (tab !== 'home' && tab !== 'friends') return;
-    markVideoViewed(feedVideos[feedIndex]);
+    const shown = feedVideos[feedIndex];
+    if (shown && !isLiveItem(shown)) markVideoViewed(shown);
   }, [feedIndex, feedVideos, markVideoViewed, tab]);
+
+  // A video that really played is one more view, for signed-in people and guests alike.
+  const countVideoView = useCallback((video: Video) => {
+    setVideos((current) => current.map((item) => item.id === video.id ? { ...item, views_count: item.views_count + 1 } : item));
+    supabase.rpc('increment_video_views', { p_video_id: video.id }).then(({ error: countError }) => {
+      if (countError) console.error('video view count failed', countError);
+    });
+  }, []);
 
   const requireAuth = useCallback(() => {
     if (session) return true;
@@ -488,7 +585,10 @@ export default function App() {
       setProfileEditSaving(false);
       return;
     }
-    setProfile({ ...profile, ...(data as Profile) });
+    const saved = mergeSavedProfile(profile, data as Profile);
+    setProfile(saved);
+    // The author's new name shows on their videos at once.
+    setVideos((current) => current.map((video) => video.user_id === saved.id ? { ...video, profiles: { ...video.profiles, username: saved.username, display_name: saved.display_name } } : video));
     setProfileEditOpen(false);
     setProfileEditSaving(false);
   }, [profile, session]);
@@ -625,6 +725,7 @@ export default function App() {
   function closeOverlays() {
     setProfileViewId(null);
     setStoryFor(null);
+    setLiveView((current) => (current?.role === 'host' ? current : null));
     setViewer(null);
     setCommentsFor(null);
     setFollowList(null);
@@ -664,13 +765,14 @@ export default function App() {
     { key: 'inbox', icon: <NeonInboxIcon className="h-7 w-7" active={tab === 'inbox'} />, label: 'Входящие' },
     { key: 'profile', icon: <NeonProfileIcon className="h-7 w-7" active={tab === 'profile'} />, label: 'Профиль' },
   ];
+  const feedPlaybackEnabled = !(viewer || profileViewId || commentsFor || uploadOpen || authOpen || storyFor || liveView || shareFor || followList || chatWith || profileEditOpen || profileVisitorsOpen || statusOpen);
 
   if (splashVisible) {
     return <SplashScreen onDone={finishSplash} />;
   }
 
   if (authLoading) {
-    return <div className="fixed inset-0 flex items-center justify-center bg-black"><div className="h-9 w-9 animate-spin rounded-full border-4 border-white/20 border-t-white" /></div>;
+    return <div className="fixed inset-0 bg-black"><div role="status" aria-label="Загрузка ленты" className="flash-buffer absolute inset-x-2 bottom-(--nav-h) h-[3px] overflow-hidden"><span /></div></div>;
   }
 
   return (
@@ -693,7 +795,7 @@ export default function App() {
         <PullToRefresh refreshing={refreshing && !profileViewId} disabled={(tab === 'home' || tab === 'friends') && feedIndex > 0} onRefresh={refreshCurrentScreen}>
         {(tab === 'home' || tab === 'friends') && (
           <div className="h-full">
-            {loading && <div className="flex h-full items-center justify-center"><div className="h-10 w-10 animate-spin rounded-full border-4 border-white/20 border-t-white/80" /></div>}
+            {loading && <div role="status" aria-label="Загрузка ленты" className="flash-buffer absolute inset-x-2 bottom-(--nav-h) h-[3px] overflow-hidden"><span /></div>}
             {error && <div className="flex h-full items-center justify-center px-8"><p className="text-center text-white/80">{error}</p></div>}
             {!loading && !error && feedVideos.length === 0 && <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center"><Users className="h-12 w-12 text-white/30" /><p className="font-semibold text-white/80">{tab === 'friends' ? 'Видео друзей появятся здесь' : 'Пока нет видео'}</p><p className="text-sm text-white/50">{tab === 'friends' ? 'Подпишитесь на авторов, чтобы видеть их новые публикации.' : 'Войдите и нажмите «+», чтобы загрузить первое видео.'}</p>{tab === 'friends' && <button onClick={() => setTab('discover')} className="mt-2 rounded-full bg-white px-5 py-2 text-sm font-bold text-neutral-950">Найти друзей</button>}</div>}
             {!loading && !error && feedVideos.length > 0 && (
@@ -702,10 +804,13 @@ export default function App() {
                 index={feedIndex}
                 onIndexChange={setActiveIndex}
                 keyboard={!viewer && !profileViewId && !commentsFor && !uploadOpen && !authOpen}
-                renderItem={(video, active) => (
+                renderItem={(video, active, offset) => isLiveItem(video) ? (
+                  <LiveFeedCard stream={video.stream} active={active && feedPlaybackEnabled} onOpen={openLive} />
+                ) : (
                   <VideoCard
                     video={video}
-                    active={active && !viewer && !profileViewId && !uploadOpen && !storyFor}
+                    load={feedLoad(offset)}
+                    active={active && feedPlaybackEnabled}
                     liked={video.liked_by_me}
                     saved={video.saved_by_me}
                     isOwn={video.user_id === session?.user.id}
@@ -718,7 +823,8 @@ export default function App() {
                     onOpenProfile={openProfile}
                     hasStory={storyGroups.has(video.user_id)}
                     onOpenStory={openStory}
-                    onShare={setShareFor}
+                    onShare={(item) => { setShareDelete(null); setShareFor(item); }}
+                    onViewed={countVideoView}
                   />
                 )}
               />
@@ -727,7 +833,7 @@ export default function App() {
         )}
 
         {tab === 'discover' && <Discover videos={videos} onOpenProfile={openProfile} onLike={toggleLike} />}
-        {tab === 'inbox' && <InboxView userId={session?.user.id ?? null} followingIds={followingIds} myAvatarUrl={profile?.avatar_url ?? null} hasMyStory={myId !== null && storyGroups.has(myId)} storyAuthors={storyAuthors} onOpenStory={openStory} refreshKey={inboxRefresh} onLoaded={onInboxLoaded} onFollowBack={followUser} onLogin={() => setAuthOpen(true)} onOpenChat={setChatWith} onOpenProfile={openOtherProfile} onOpenVideo={(videoId) => session && openProfileVideo(session.user.id, 'posts', videoId)} />}
+        {tab === 'inbox' && <InboxView userId={session?.user.id ?? null} followingIds={followingIds} myAvatarUrl={profile?.avatar_url ?? null} hasMyStory={myId !== null && storyGroups.has(myId)} storyAuthors={storyAuthors} liveStreams={friendLive} onOpenLive={openLive} onOpenStory={openStory} refreshKey={inboxRefresh} onLoaded={onInboxLoaded} onFollowBack={followUser} onLogin={() => setAuthOpen(true)} onOpenChat={setChatWith} onOpenProfile={openOtherProfile} onOpenVideo={(videoId) => session && openProfileVideo(session.user.id, 'posts', videoId)} />}
 
         {tab === 'profile' && profile && <ProfileView profile={profile} isMe isFollowing={false} followers={profileStats.followers} following={profileStats.following} likesTotal={videos.filter((video) => video.user_id === profile.id).reduce((sum, video) => sum + video.likes_count, 0)} videos={videos.filter((video) => video.user_id === profile.id).map(toProfileVideo)} likedVideos={myLikedVideos} savedVideos={mySavedVideos} onOpenFollowList={(kind) => setFollowList({ profileId: profile.id, kind })} visitors={profileVisitors} onFollow={() => {}} onClose={() => setTab('home')} onLogout={signOut} onEdit={() => { setProfileEditError(null); setProfileEditOpen(true); }} onEditStatus={() => { setStatusError(null); setStatusOpen(true); }} onOpenVisitors={openVisitors} onOpenVideo={(list, videoId) => openProfileVideo(profile.id, list, videoId)} hasStory={storyGroups.has(profile.id)} onOpenStory={() => openStory(profile.id)} onUpdateMedia={updateProfileMedia} />}
         </PullToRefresh>
@@ -742,8 +848,8 @@ export default function App() {
 
         {commentsFor && session && <CommentsPanel video={commentsFor} currentUserId={session.user.id} onClose={() => setCommentsFor(null)} onCountChange={onCommentsCountChange} />}
         {profileViewData && <PullToRefresh refreshing={refreshing} onRefresh={refreshCurrentScreen}><ProfileView profile={profileViewData.profile} isMe={profileViewData.isMe} isFollowing={profileViewData.isFollowing} followers={profileViewData.followers} following={profileViewData.following} likesTotal={profileViewData.likesTotal} videos={profileViewData.videos} likedVideos={profileViewData.isMe ? myLikedVideos : []} savedVideos={profileViewData.isMe ? mySavedVideos : []} onOpenFollowList={(kind) => setFollowList({ profileId: profileViewData.profile.id, kind })} onMessage={profileViewData.isMe ? undefined : () => setChatWith({ id: profileViewData.profile.id, username: profileViewData.profile.username, display_name: profileViewData.profile.display_name, avatar_url: profileViewData.profile.avatar_url })} visitors={profileViewData.isMe ? profileVisitors : []} onFollow={() => toggleFollow(profileViewData.profile.id)} onClose={() => setProfileViewId(null)} onLogout={signOut} onEdit={() => { setProfileEditError(null); setProfileEditOpen(true); }} onEditStatus={profileViewData.isMe ? () => { setStatusError(null); setStatusOpen(true); } : undefined} onOpenVisitors={openVisitors} onOpenVideo={(list, videoId) => openProfileVideo(profileViewData.profile.id, list, videoId)} hasStory={storyGroups.has(profileViewData.profile.id)} onOpenStory={() => openStory(profileViewData.profile.id)} onUpdateMedia={profileViewData.isMe ? updateProfileMedia : undefined} /></PullToRefresh>}
-        {uploadOpen && session && <UploadModal profileId={session.user.id} onClose={() => setUploadOpen(false)} onUploaded={() => { setUploadOpen(false); loadVideos(session.user.id); setTab('home'); }} />}
-        {shareFor && <ShareSheet video={shareFor} me={session?.user.id ?? null} onClose={() => setShareFor(null)} onLogin={() => { setShareFor(null); setAuthOpen(true); }} onShared={(videoId) => setVideos((current) => current.map((item) => item.id === videoId ? { ...item, shares_count: item.shares_count + 1 } : item))} onStoryAdded={() => void loadStories()} />}
+        {uploadOpen && session && <UploadModal profileId={session.user.id} onClose={() => setUploadOpen(false)} onUploaded={() => { setUploadOpen(false); loadVideos(session.user.id); setTab('home'); }} liveAuthor={profile ? { id: profile.id, username: profile.username, display_name: profile.display_name, avatar_url: profile.avatar_url } : null} onLiveStarted={(stream) => { setUploadOpen(false); setLiveView({ stream, role: 'host' }); }} />}
+        {shareFor && <ShareSheet video={shareFor} me={session?.user.id ?? null} onDelete={shareDelete ? () => { setShareFor(null); shareDelete(); } : undefined} onClose={() => setShareFor(null)} onLogin={() => { setShareFor(null); setAuthOpen(true); }} onShared={(videoId) => setVideos((current) => current.map((item) => item.id === videoId ? { ...item, shares_count: item.shares_count + 1 } : item))} onStoryAdded={() => void loadStories()} />}
         {storyFor && storyGroups.has(storyFor) && (
           <StoryViewerModal
             key={storyFor}
@@ -760,13 +866,14 @@ export default function App() {
             onClose={closeStory}
           />
         )}
+        {liveView && <LiveStreamView key={liveView.stream.id} stream={liveView.stream} role={liveView.role} me={myId} onClose={closeLive} onLogin={() => setAuthOpen(true)} />}
         {authOpen && <AuthModal onClose={() => setAuthOpen(false)} />}
         {profileEditOpen && profile && <EditProfileModal profile={profile} saving={profileEditSaving} error={profileEditError} onClose={() => setProfileEditOpen(false)} onSave={saveProfile} />}
         {profileVisitorsOpen && <ProfileViewsModal visitors={profileVisitors} followingIds={followingIds} onToggleFollow={(id) => void toggleFollow(id)} onOpenProfile={(id) => { setProfileVisitorsOpen(false); openOtherProfile(id); }} onClose={() => setProfileVisitorsOpen(false)} />}
         {statusOpen && <StatusModal initialStatus={profile?.status ?? ''} saving={statusSaving} error={statusError} onClose={() => setStatusOpen(false)} onSave={saveStatus} />}
         {followList && <FollowListModal profileId={followList.profileId} kind={followList.kind} currentUserId={session?.user.id ?? null} followingIds={followingIds} onToggleFollow={(id) => void toggleFollow(id)} onOpenProfile={openOtherProfile} onClose={() => setFollowList(null)} />}
-        {chatWith && session && <ChatView me={session.user.id} peer={chatWith} onClose={() => { setChatWith(null); setInboxRefresh((value) => value + 1); }} />}
-        {viewer && viewerVideos.length > 0 && <ProfileVideoViewer videos={viewerVideos} initialIndex={Math.max(0, viewerVideos.findIndex((video) => video.id === viewer.videoId))} currentUserId={session?.user.id ?? null} followingIds={followingIds} onBack={() => setViewer(null)} onLike={toggleLike} onSave={toggleSave} onFollow={followUser} onOpenComments={(video) => session ? setCommentsFor(video) : setAuthOpen(true)} onDelete={deleteVideo} />}
+        {chatWith && session && !viewer && <ChatView me={session.user.id} peer={chatWith} onClose={() => { setChatWith(null); setInboxRefresh((value) => value + 1); }} onOpenVideo={(videoId) => { const shared = videos.find((video) => video.id === videoId); if (shared) setViewer({ ownerId: shared.user_id, list: 'posts', videoId }); }} />}
+        {viewer && viewerVideos.length > 0 && <ProfileVideoViewer videos={viewerVideos} initialIndex={Math.max(0, viewerVideos.findIndex((video) => video.id === viewer.videoId))} currentUserId={session?.user.id ?? null} followingIds={followingIds} onBack={() => setViewer(null)} onLike={toggleLike} onSave={toggleSave} onFollow={followUser} onOpenComments={(video) => session ? setCommentsFor(video) : setAuthOpen(true)} onDelete={deleteVideo} onShare={(item, onDelete) => { setShareDelete(onDelete ? () => onDelete : null); setShareFor(item); }} onViewed={countVideoView} />}
       </div>
     </div>
   );
